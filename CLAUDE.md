@@ -43,7 +43,7 @@ A **JournalEntry** is a named container in the Foundry sidebar. Each journal hol
 - **JournalEntryCategory** — named groups that organize pages (tabs/sections in the UI). Created explicitly; pages reference them by id.
 - **JournalEntryPage** — content pages (text, image, pdf, video). Each page belongs to at most one category and has a `title.level` (1–6) controlling visual indentation in the page list. Level 1 is top-level; level 2 is indented beneath it.
 
-Page ownership defaults to `INHERIT` (follows the parent journal). `--public` sets OBSERVER so players can see it.
+What players may do is Foundry's ownership level, set with `--players LEVEL` (`--public` is short for `observer`). Pages default to `inherit` (follow the journal), journals to `none`. Foundry facts, including how page and journal levels combine: `docs/foundry-model.md`.
 
 ## Command structure
 
@@ -54,7 +54,7 @@ foundry actor show [--name NAME]   (read-only; Shadowdark attack inputs)
 foundry compendium get UUID                 (read-only; raw JSON)
 
 foundry journal list [--full]
-foundry journal upsert  --title NAME [--folder FOLDER] [--public]
+foundry journal upsert  --title NAME [--folder FOLDER] [--players LEVEL | --public]
 foundry journal delete  --title NAME
 
 foundry journal category list   --journal NAME [--full]
@@ -64,10 +64,10 @@ foundry journal category delete --journal NAME --name NAME
 foundry journal page list    --journal NAME [--full]
 foundry journal page show    --journal NAME --title NAME [--full]
 foundry journal page upsert  --journal NAME --title NAME
-                             [--category NAME] [--level 1-6]
+                             [--content HTML | --content-file PATH]
+                             [--category NAME | --no-category] [--level 1-6]
+                             [--players LEVEL | --public]
                              [--before TITLE | --after TITLE]
-                             [--public]
-                             (--content HTML | --content-file PATH)
 foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 
@@ -75,9 +75,9 @@ foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
                              (see `foundry hexmap --help` for the workflow)
 ```
 
-All upsert operations are idempotent — safe to re-run. Entities are matched by name. An update that would change nothing is not sent and reports `unchanged`.
+All upsert operations are idempotent patches — safe to re-run, and they change only the options given; omitted fields stay as they are (`docs/decisions/0001-upsert-semantics.md`). Entities are matched by name. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"access": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): access inherit -> observer`. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): players inherit -> observer`. Deletes do not ask for confirmation.
 
 ## MCP server
 
@@ -102,7 +102,7 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`f
 
 ## Output: commands return data, renderers decide the look
 
-Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records `Documents` collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). `Documents` records changes as data; wording them is the table renderer's job.
+Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `players`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records `Documents` collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). `Documents` records changes as data; wording them is the table renderer's job.
 
 ## Conventions (not enforced by the tool)
 

@@ -53,7 +53,10 @@ def test_schemas_are_typed():
     props = SPECS["hexmap_label"].input_schema()["properties"]
     assert props["public"]["type"] == "boolean"
     assert props["pos"]["enum"] == ["top", "center", "bottom"]
-    level = SPECS["journal_page_upsert"].input_schema()["properties"]["level"]
+    page = SPECS["journal_page_upsert"].input_schema()["properties"]
+    assert page["players"]["enum"] == ["inherit", "none", "limited", "observer", "owner"]
+    assert "public" not in page and "public_alias" not in page   # --public is for people
+    level = page["level"]
     assert (level["type"], level["minimum"], level["maximum"]) == ("integer", 1, 6)
 
 

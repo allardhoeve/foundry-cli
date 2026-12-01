@@ -1,3 +1,4 @@
+import json
 import uuid
 
 
@@ -10,27 +11,48 @@ def test_upsert_creates(client, journal):
 
 
 def test_upsert_idempotent(client, journal):
-    r1 = journals.upsert(client, journal, folder=None, public=False)
-    r2 = journals.upsert(client, journal, folder=None, public=False)
+    r1 = journals.upsert(client, journal, folder=None)
+    r2 = journals.upsert(client, journal, folder=None)
     assert r1["_id"] == r2["_id"]
     dupes = [e for e in journals.list_(client) if e["name"] == journal]
     assert len(dupes) == 1
 
 
-def test_upsert_public(client, journal):
-    r = journals.upsert(client, journal, folder=None, public=True)
-    assert r["ownership"]["default"] == 2  # OBSERVER
-
-
-def test_upsert_private(client, journal):
-    r = journals.upsert(client, journal, folder=None, public=False)
+def test_upsert_creates_private_and_keeps_players_it_is_not_given(client, journal):
+    [j] = [e for e in journals.list_(client) if e["name"] == journal]
     # Foundry omits ownership when it's the default (NONE=0)
-    assert r.get("ownership", {}).get("default", 0) == 0
+    assert j.get("ownership", {}).get("default", 0) == 0
+
+    r = journals.upsert(client, journal, folder=None, players="observer")
+    assert r["ownership"]["default"] == 2
+    r = journals.upsert(client, journal, folder="_pytest_folder")
+    assert r["ownership"]["default"] == 2
+    r = journals.upsert(client, journal, folder=None, players="none")
+    assert r["ownership"]["default"] == 0
+
+
+def test_upsert_players_option(client, journal):
+    from click.testing import CliRunner
+
+    import foundry
+
+    def run(*extra):
+        return CliRunner().invoke(foundry.cli, ["journal", "upsert", "--title", journal, *extra])
+
+    r = run("--public")
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["state"]["players"] == "observer"
+    r = run("--players", "limited")
+    assert json.loads(r.output)["state"]["players"] == "limited"
+    assert run().exit_code == 0
+    assert json.loads(run().output)["state"]["players"] == "limited"
+    assert run("--players", "inherit").exit_code == 2        # journals have no parent
+    assert run("--public", "--players", "none").exit_code == 2
 
 
 def test_delete(client):
     name = f"_pytest_{uuid.uuid4().hex[:8]}"
-    journals.upsert(client, name, folder=None, public=False)
+    journals.upsert(client, name, folder=None)
     assert journals.delete(client, name) is True
     assert not any(e["name"] == name for e in journals.list_(client))
 

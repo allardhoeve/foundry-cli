@@ -65,6 +65,6 @@ def client():
 def journal(client):
     """Unique journal per test; deleted on teardown."""
     name = f"_pytest_{uuid.uuid4().hex[:8]}"
-    journals.upsert(client, name, folder=None, public=False)
+    journals.upsert(client, name, folder=None)
     yield name
     journals.delete(client, name)

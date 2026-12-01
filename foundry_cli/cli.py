@@ -12,7 +12,7 @@ _COMMAND_TREE = """\
   compendium get UUID
 
   journal list    [--full]
-  journal upsert  --title NAME  [--folder FOLDER]  [--public]
+  journal upsert  --title NAME  [--folder FOLDER]  [--players LEVEL | --public]
   journal delete  --title NAME
 
   journal category list    --journal NAME  [--full]
@@ -21,9 +21,10 @@ _COMMAND_TREE = """\
 
   journal page list    --journal NAME  [--full]
   journal page upsert  --journal NAME  --title NAME
-                       [--category NAME]  [--level 1-6]  [--public]
+                       [--content HTML | --content-file PATH]
+                       [--category NAME | --no-category]  [--level 1-6]
+                       [--players LEVEL | --public]
                        [--before TITLE | --after TITLE]
-                       (--content HTML | --content-file PATH)
   journal page show    --journal NAME  --title NAME  [--full]
   journal page reorder --journal NAME  --title NAME [--title NAME ...]
   journal page delete  --journal NAME  --title NAME
@@ -37,6 +38,7 @@ _COMMAND_TREE = """\
 
   Output is JSON; --format table (or FOUNDRY_FORMAT=table) is for people.
   Every write command takes --dry-run: print what would change, write nothing.
+  Upserts change only the options given; the rest stays as it is.
 """
 
 

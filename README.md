@@ -59,7 +59,7 @@ Prints one raw compendium document as JSON, embedded effects included. `UUID` is
 
 ```
 foundry journal list [--full]
-foundry journal upsert --title NAME [--folder FOLDER] [--public]
+foundry journal upsert --title NAME [--folder FOLDER] [--players LEVEL | --public]
 foundry journal delete --title NAME
 ```
 
@@ -79,27 +79,27 @@ foundry journal category delete --journal NAME --name NAME
 foundry journal page list    --journal NAME [--full]
 foundry journal page show    --journal NAME --title NAME [--full]
 foundry journal page upsert  --journal NAME --title NAME
-                             [--category NAME] [--level 1-6]
+                             [--content HTML | --content-file PATH]
+                             [--category NAME | --no-category] [--level 1-6]
+                             [--players LEVEL | --public]
                              [--before TITLE | --after TITLE]
-                             [--public]
-                             (--content HTML | --content-file PATH)
 foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 ```
 
-**Content input** — exactly one of:
+**Content input** — required for a new page; at most one of:
 - `--content '<p>HTML</p>'` — inline string
 - `--content-file path/to/page.html` — read from file
 
-**Positioning** — `--before TITLE` / `--after TITLE` insert the page relative to an existing page within the same category. All pages in the category are reindexed with clean sort values.
+**Positioning** — a new page goes last in its category. `--before TITLE` / `--after TITLE` place the page relative to another page of its category, and renumber the sort values of all pages in it.
 
 **Level** — controls sidebar indentation (1 = top-level, 2 = indented beneath the preceding level-1 page).
 
-**`--public`** — sets OBSERVER ownership so players can see the entry/page. Default is INHERIT (follows the parent journal).
+**`--players LEVEL`** — what players may do: `none`, `limited`, `observer` (can read), `owner` (can edit), and for pages `inherit` (follow the journal). A new journal gets `none`, a new page `inherit`. `--public` is short for `--players observer`. See `docs/foundry-model.md` for how journal and page levels combine.
 
-All upsert operations are **idempotent** — matched by name, safe to re-run. An update that would change nothing is not sent and reports `unchanged`.
+All upsert operations are **idempotent** and **patches** — matched by name, safe to re-run, and they change only the options given. Content, level, category, position and `--players` that are left out stay as they are, so a re-sync never undoes what the GM changed in Foundry (`docs/decisions/0001-upsert-semantics.md`). `--no-category` takes a page out of its category. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"access": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): access inherit -> observer`. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): players inherit -> observer`. Deletes do not ask for confirmation.
 
 ### Example workflow
 

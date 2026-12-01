@@ -5,14 +5,15 @@ from pathlib import Path
 import click
 
 from foundry_cli.commands import read_command, write_command
-from foundry_cli.documents import ACCESS, Documents
+from foundry_cli.documents import LEVELS, Documents
 
 
-# ── Foundry ownership constants ────────────────────────────────────────────────
-
-_INHERIT  = -1
-_NONE     = 0
-_OBSERVER = 2
+# What players may do, as words (see LEVELS), to Foundry ownership levels.
+# Journals are top-level documents and cannot inherit; pages can.
+_LEVEL = {word: level for level, word in LEVELS.items()}
+PAGE_LEVELS = list(_LEVEL)
+JOURNAL_LEVELS = [w for w in PAGE_LEVELS if w != "inherit"]
+_SORT_STEP = 100000
 
 
 def _find_journal(docs: Documents, name: str) -> dict:
@@ -35,21 +36,22 @@ def list_(docs: Documents) -> list:
     return docs.get("JournalEntry")
 
 
-def upsert(docs: Documents, title: str, folder: str | None, public: bool) -> dict:
+def upsert(docs: Documents, title: str, folder: str | None = None,
+           players: str | None = None) -> dict:
+    """Create a journal (players none unless given), or update the fields given.
+    Omitted fields (None) are left as they are."""
     folder_id = _find_or_create_folder(docs, folder) if folder else None
-    ownership = {"default": _OBSERVER if public else _NONE}
-    existing = [j for j in list_(docs) if j["name"] == title]
-
-    if existing:
-        update: dict = {"_id": existing[0]["_id"], "ownership": ownership}
-        if folder_id is not None:
-            update["folder"] = folder_id
-        return docs.update("JournalEntry", [update])[0]
-
-    data: dict = {"name": title, "ownership": ownership}
+    data: dict = {}
+    if players is not None:
+        data["ownership"] = {"default": _LEVEL[players]}
     if folder_id is not None:
         data["folder"] = folder_id
-    return docs.create("JournalEntry", [data])[0]
+
+    existing = [j for j in list_(docs) if j["name"] == title]
+    if existing:
+        return docs.update("JournalEntry", [{"_id": existing[0]["_id"], **data}])[0]
+    data.setdefault("ownership", {"default": _LEVEL["none"]})
+    return docs.create("JournalEntry", [{"name": title, **data}])[0]
 
 
 def delete(docs: Documents, title: str) -> bool:
@@ -109,69 +111,74 @@ def page_show(docs: Documents, journal_name: str, title: str) -> dict:
     return matches[0]
 
 
-def page_upsert(docs: Documents, journal_name: str, title: str, category_name: str | None,
-                level: int, public: bool, content: str,
-                index: int | None = None,
-                before: str | None = None,
-                after: str | None = None) -> dict:
+def page_upsert(docs: Documents, journal_name: str, title: str, *,
+                content: str | None = None, category: str | None = None,
+                level: int | None = None, players: str | None = None,
+                before: str | None = None, after: str | None = None) -> dict:
+    """Create a text page, or update the fields given on an existing one.
+
+    None leaves a field as it is; a new page gets level 1, players inherit,
+    no category and the last place in its category. category="" takes the
+    page out of its category. A new page needs content.
+    """
     j = _find_journal(docs, journal_name)
     parent_uuid = f"JournalEntry.{j['_id']}"
+    pages = j.get("pages", [])
+    existing = next((p for p in pages if p["name"] == title), None)
 
-    category_id = None
-    if category_name:
-        matched = [c for c in j.get("categories", []) if c["name"] == category_name]
+    data: dict = {}
+    if category == "":
+        data["category"] = None
+    elif category is not None:
+        matched = [c for c in j.get("categories", []) if c["name"] == category]
         if not matched:
             cmd = (f'foundry journal category upsert'
-                   f' --journal "{journal_name}" --name "{category_name}"')
+                   f' --journal "{journal_name}" --name "{category}"')
             raise click.ClickException(
-                f"Category '{category_name}' not found. Create it first:\n  {cmd}")
-        category_id = matched[0]["_id"]
+                f"Category '{category}' not found. Create it first:\n  {cmd}")
+        data["category"] = matched[0]["_id"]
+    if content is not None:
+        data["text"] = {"content": content, "format": 1}
+    if level is not None:
+        data["title"] = {"level": level}
+    if players is not None:
+        data["ownership"] = {"default": _LEVEL[players]}
 
-    page_data: dict = {
-        "name": title,
-        "type": "text",
-        "title": {"show": True, "level": level},
-        "text": {"content": content, "format": 1},
-        "ownership": {"default": _OBSERVER if public else _INHERIT},
-    }
-    if category_id is not None:
-        page_data["category"] = category_id
+    if existing is None:
+        if content is None:
+            raise click.ClickException(
+                f"Page '{title}' does not exist yet; give its content to create it")
+        data = {"name": title, "type": "text", "category": None,
+                "ownership": {"default": _LEVEL["inherit"]}} | data
+        data["title"] = {"show": True, "level": level or 1}
+    category_id = data["category"] if "category" in data else existing.get("category")
 
-    if before is not None or after is not None:
-        ref = before or after
-        ref_pages = sorted(
-            [p for p in j.get("pages", [])
-             if p.get("category") == category_id and p["name"] != title],
-            key=lambda p: p.get("sort", 0),
-        )
-        names = [p["name"] for p in ref_pages]
+    # Sort order among the other pages of the page's category.
+    others = sorted((p for p in pages
+                     if p.get("category") == category_id and p["name"] != title),
+                    key=lambda p: p.get("sort", 0))
+    sort_updates: list[dict] = []
+    ref = before or after
+    if ref is not None:
+        names = [p["name"] for p in others]
         if ref not in names:
             raise click.ClickException(f"Reference page '{ref}' not found in category")
-        pos = names.index(ref)
-        index = pos if before else pos + 1
-
-    sort_updates: list[dict] = []
-    if index is not None:
-        cat_pages = sorted(
-            [p for p in j.get("pages", []) if p.get("category") == category_id],
-            key=lambda p: p.get("sort", 0),
-        )
-        cat_pages = [p for p in cat_pages if p["name"] != title]
-        n = max(0, min(index, len(cat_pages)))
-        ordered = cat_pages[:n] + [None] + cat_pages[n:]
+        n = names.index(ref) + (1 if after else 0)
+        ordered = others[:n] + [None] + others[n:]
         for i, p in enumerate(ordered):
-            sort_val = (i + 1) * 100000
+            sort_val = (i + 1) * _SORT_STEP
             if p is None:
-                page_data["sort"] = sort_val
+                data["sort"] = sort_val
             else:
                 sort_updates.append({"_id": p["_id"], "sort": sort_val})
+    elif existing is None:
+        data["sort"] = max((p.get("sort", 0) for p in others), default=0) + _SORT_STEP
 
-    existing = [p for p in j.get("pages", []) if p["name"] == title]
-    if existing:
-        [page] = docs.update("JournalEntryPage", [{"_id": existing[0]["_id"], **page_data}],
+    if existing is not None:
+        [page] = docs.update("JournalEntryPage", [{"_id": existing["_id"], **data}],
                              parent=parent_uuid)
     else:
-        [page] = docs.create("JournalEntryPage", [page_data], parent=parent_uuid)
+        [page] = docs.create("JournalEntryPage", [data], parent=parent_uuid)
 
     if sort_updates:
         docs.update("JournalEntryPage", sort_updates, parent=parent_uuid)
@@ -211,15 +218,15 @@ def page_delete(docs: Documents, journal_name: str, title: str) -> bool:
 # Reads print one summary per document; --full prints the raw Foundry
 # documents (large: page HTML, actor items, _stats).
 
-def _access(doc: dict) -> str | None:
+def _players(doc: dict) -> str | None:
     """Default (all players) ownership as a word; per-user grants are ignored."""
     level = doc.get("ownership", {}).get("default")
-    return ACCESS.get(level, level)
+    return LEVELS.get(level, level)
 
 
 def _journal_summary(j: dict) -> dict:
     return {"id": j["_id"], "name": j["name"], "folder": j.get("folder"),
-            "access": _access(j), "pages": len(j.get("pages", [])),
+            "players": _players(j), "pages": len(j.get("pages", [])),
             "categories": len(j.get("categories", []))}
 
 
@@ -230,12 +237,30 @@ def _category_summary(c: dict) -> dict:
 def _page_summary(p: dict) -> dict:
     return {"id": p["_id"], "name": p["name"], "type": p.get("type"),
             "category": p.get("_category_name") or None,
-            "level": p.get("title", {}).get("level"), "access": _access(p),
+            "level": p.get("title", {}).get("level"), "players": _players(p),
             "sort": p.get("sort")}
 
 
 _journal_opt = click.option("--journal", "journal_name", required=True,
                             help="Journal name, exact (case-sensitive).")
+
+
+def _players_opts(choices: list[str], new: str, meaning: str):
+    """--players LEVEL, and --public, a shorthand for people (not an MCP parameter)."""
+    def decorate(f):
+        f = click.option("--public", "public_alias", is_flag=True,
+                         help="Short for --players observer.")(f)
+        return click.option(
+            "--players", type=click.Choice(choices), default=None,
+            help=f"What players may do: {meaning}. {new} "
+                 "Omit to leave it as is.")(f)
+    return decorate
+
+
+def _given_players(players: str | None, public_alias: bool) -> str | None:
+    if public_alias and players not in (None, "observer"):
+        raise click.UsageError("--public is short for --players observer; give one of them")
+    return "observer" if public_alias else players
 
 
 @click.group("journal")
@@ -250,7 +275,7 @@ def group():
 def list_cmd(docs: Documents):
     """List all journal entries.
 
-    Fields: id, name, folder (id or null), access (players' default:
+    Fields: id, name, folder (id or null), players (what players may do:
     none, limited, observer, owner), pages and categories (counts).
     """
     return list_(docs)
@@ -261,17 +286,20 @@ def list_cmd(docs: Documents):
 @click.option("--folder", default=None,
               help="Journal folder name (case-insensitive); created if absent. "
                    "Omit to leave the folder as is.")
-@click.option("--public", is_flag=True,
-              help="Players can see the journal (observer). Without it the journal "
-                   "is set to private (none), even if it was public.")
+@_players_opts(JOURNAL_LEVELS, "A new journal gets none.",
+               "none (hidden), limited, observer (can read), owner (can edit)")
 @write_command
-def upsert_cmd(docs: Documents, title: str, folder: str | None, public: bool):
-    """Create a journal entry, or update its access and folder.
+def upsert_cmd(docs: Documents, title: str, folder: str | None,
+               players: str | None, public_alias: bool):
+    """Create a journal entry, or change what players may do and its folder.
 
+    Options left out keep their current value, so a re-run never undoes
+    a change made in Foundry. A page's own --players overrides the journal's.
     If several journals have this name, the first one is updated.
     Returns the changes and the resulting state (fields as in journal list).
     """
-    return _journal_summary(upsert(docs, title, folder=folder, public=public))
+    return _journal_summary(upsert(docs, title, folder=folder,
+                                   players=_given_players(players, public_alias)))
 
 
 @group.command("delete")
@@ -343,8 +371,8 @@ def page():
 def page_list_cmd(docs: Documents, journal_name: str):
     """List pages in a journal.
 
-    Fields: id, name, type, category (name or null), level (1-6), access
-    (players' default: inherit = follows the journal, none, limited,
+    Fields: id, name, type, category (name or null), level (1-6), players
+    (what players may do: inherit = follows the journal, none, limited,
     observer, owner), sort. Read one page's content with page show.
     """
     return page_list(docs, journal_name)
@@ -365,32 +393,36 @@ def page_show_cmd(docs: Documents, journal_name: str, title: str):
 @page.command("upsert")
 @_journal_opt
 @click.option("--title", required=True, help="Page title, exact (case-sensitive).")
-@click.option("--category", "category_name", default=None,
-              help="Name of an existing category; moves the page there. "
-                   "Omit to leave the category as is.")
-@click.option("--level", default=1, type=click.IntRange(1, 6), show_default=True,
-              help="Indentation in the page list, 1 = top level. Always set: "
-                   "leaving it out sets 1.")
-@click.option("--public", is_flag=True,
-              help="Players can see the page (observer). Without it the page "
-                   "follows the journal's access (inherit), even if it was public.")
 @click.option("--content", default=None, help="The page's HTML; replaces what is there.")
-@click.option("--before", default=None, metavar="TITLE",
-              help="Place the page before this page of the same category.")
-@click.option("--after", default=None, metavar="TITLE",
-              help="Place the page after this page of the same category.")
 @click.option("--content-file", type=click.Path(exists=True), default=None,
               help="Path to an HTML file on the machine running foundry; "
                    "replaces what is there.")
+@click.option("--category", "category_name", default=None,
+              help="Name of an existing category; moves the page there.")
+@click.option("--no-category", is_flag=True, help="Take the page out of its category.")
+@click.option("--level", default=None, type=click.IntRange(1, 6),
+              help="Indentation in the page list, 1 = top level.")
+@_players_opts(PAGE_LEVELS, "A new page gets inherit.",
+               "inherit (follow the journal), none (hidden), limited, "
+               "observer (can read), owner (can edit)")
+@click.option("--before", default=None, metavar="TITLE",
+              help="Place the page before this page of its category.")
+@click.option("--after", default=None, metavar="TITLE",
+              help="Place the page after this page of its category.")
 @write_command
 def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
-                    category_name: str | None, level: int, public: bool,
-                    before: str | None, after: str | None,
-                    content: str | None, content_file: str | None):
-    """Create a text page, or replace an existing page's content and settings.
+                    content: str | None, content_file: str | None,
+                    category_name: str | None, no_category: bool, level: int | None,
+                    players: str | None, public_alias: bool,
+                    before: str | None, after: str | None):
+    """Create a text page, or change the fields given on an existing page.
 
     \b
-    Give exactly one of --content or --content-file; empty content is refused.
+    Options left out keep their current value, so a re-run never undoes a
+    change made in Foundry: give only what should change. A new page needs
+    content and gets level 1, players inherit, no category (unless given)
+    and the last place in its category.
+    At most one of --content or --content-file; empty content is refused.
     --category must exist already (journal category upsert creates it).
     --before/--after renumber the sort order of all pages in the category.
     If several pages have this title, the first one is updated.
@@ -398,15 +430,22 @@ def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
     """
     if before and after:
         raise click.UsageError("Use --before or --after, not both")
-    if (content is None) == (content_file is None):
-        raise click.UsageError("Give exactly one of --content or --content-file")
+    if category_name is not None and no_category:
+        raise click.UsageError("Use --category or --no-category, not both")
+    if content is not None and content_file is not None:
+        raise click.UsageError("Give one of --content or --content-file, not both")
     if content_file:
         content = Path(content_file).read_text()
-    if not content.strip():
+    if content is not None and not content.strip():
         raise click.UsageError("Content is empty; a page is never blanked by accident")
+    players = _given_players(players, public_alias)
+    if (content, category_name, level, players, before, after) == (None,) * 6 and not no_category:
+        raise click.UsageError("Nothing to change: give --content or an option to set")
 
-    return _page_summary(page_upsert(docs, journal_name, title, category_name, level,
-                                            public, content, before=before, after=after))
+    return _page_summary(page_upsert(
+        docs, journal_name, title, content=content,
+        category="" if no_category else category_name, level=level, players=players,
+        before=before, after=after))
 
 
 @page.command("delete")

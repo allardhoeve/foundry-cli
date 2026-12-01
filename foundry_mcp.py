@@ -70,7 +70,9 @@ def build_instructions(group: click.Group = foundry.cli) -> str:
     walk(group, [])
     return "\n\n".join(parts)
 
-_HUMAN_ONLY = {"fmt"}   # click parameter names agents never need
+# Click parameter names agents never need: --format, and --public where it
+# is short for --players observer (hexmap label's --public/--hidden stays).
+_HUMAN_ONLY = {"fmt", "public_alias"}
 
 
 @dataclass

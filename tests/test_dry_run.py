@@ -35,25 +35,25 @@ def test_page_upsert_returns_changes_and_state(client, journal):
     state = out["state"]
     assert state | {"id": None, "sort": None} == {
         "id": None, "name": "Grimlash", "type": "text", "category": "NPCs",
-        "level": 1, "access": "inherit", "sort": None}
+        "level": 1, "players": "inherit", "sort": None}
 
     out = _upsert(journal, "--category", "NPCs")
     assert out["changes"] == [{"action": "unchanged", "kind": "page", "id": state["id"],
                                "name": "Grimlash"}]
 
     change = {"action": "update", "kind": "page", "id": state["id"], "name": "Grimlash",
-              "fields": {"access": ["inherit", "observer"]}}
+              "fields": {"players": ["inherit", "observer"]}}
     out = _upsert(journal, "--category", "NPCs", "--public", "--dry-run")
     assert out == {"dry_run": True, "changes": [change]}
     assert journals.page_list(client, journal)[0]["ownership"]["default"] == -1
 
     out = _upsert(journal, "--category", "NPCs", "--public")
     assert out["changes"] == [change]
-    assert out["state"]["access"] == "observer"
+    assert out["state"]["players"] == "observer"
 
 
 def test_long_text_shows_as_a_length(client, journal):
-    journals.page_upsert(client, journal, "Lore", None, 1, False, "<p>short</p>")
+    journals.page_upsert(client, journal, "Lore", content="<p>short</p>")
     long = "<p>" + "x" * 100 + "</p>"
     out = _run("journal", "page", "upsert", "--journal", journal, "--title", "Lore",
                "--content", long, "--dry-run")
@@ -62,14 +62,14 @@ def test_long_text_shows_as_a_length(client, journal):
 
 def test_table_format_words_the_changes(client, journal):
     journals.category_upsert(client, journal, "NPCs")
-    page = journals.page_upsert(client, journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
+    page = journals.page_upsert(client, journal, "Grimlash", category="NPCs", content="<p>orc</p>")
     r = CliRunner().invoke(cli, [
         "journal", "page", "upsert", "--journal", journal, "--title", "Grimlash",
         "--category", "NPCs", "--level", "2", "--content", "<p>orc</p>", "--format", "table"])
     assert r.exit_code == 0, r.output
     lines = r.output.splitlines()
     assert lines[0] == f'updated page "Grimlash" ({page["_id"]}): title.level 1 -> 2'
-    assert lines[1].split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "ACCESS", "SORT"]
+    assert lines[1].split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "PLAYERS", "SORT"]
 
     r = CliRunner().invoke(cli, [
         "journal", "page", "delete", "--journal", journal, "--title", "Grimlash",
@@ -78,7 +78,7 @@ def test_table_format_words_the_changes(client, journal):
 
 
 def test_delete_has_no_prompt_and_a_dry_run(client, journal):
-    journals.page_upsert(client, journal, "Doomed", None, 1, False, "<p>x</p>")
+    journals.page_upsert(client, journal, "Doomed", content="<p>x</p>")
     out = _run("journal", "page", "delete", "--journal", journal, "--title", "Doomed", "--dry-run")
     assert out["changes"][0] | {"id": None} == {
         "action": "delete", "kind": "page", "name": "Doomed", "id": None}

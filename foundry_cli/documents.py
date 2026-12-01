@@ -12,7 +12,8 @@ from foundry_cli.connection import Connection
 # documents read so far: what --dry-run prints, and what writes report.
 
 _MISSING = object()
-ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
+# What players may do: ownership levels as words.
+LEVELS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
 _KIND = {"JournalEntry": "journal", "JournalEntryPage": "page",
          "JournalEntryCategory": "category", "Drawing": "drawing",
          "Scene": "scene", "Folder": "folder"}
@@ -130,7 +131,7 @@ class Documents:
 
     # A change record is data, not a sentence; renderers word it:
     #   {"action": "update", "kind": "page", "id": "...", "name": "Grimlash",
-    #    "fields": {"access": ["inherit", "observer"], "text.content": [{"chars": 14}, {"chars": 69}]}}
+    #    "fields": {"players": ["inherit", "observer"], "text.content": [{"chars": 14}, {"chars": 69}]}}
     # More than _COLLAPSE documents in one write become one record with
     # "count" plus "first"/"last" names, or for updates the changed "fields" paths.
 
@@ -140,12 +141,12 @@ class Documents:
         return next((n for namer in NAMERS if (n := namer(doc)) is not None), None)
 
     def _field_value(self, path: str, v):
-        """A value as an agent wants to read it: access words, names for ids
+        """A value as an agent wants to read it: player levels as words, names for ids
         of documents read before, and a length instead of long text."""
         if v is _MISSING:
             return None
         if path == "ownership.default":
-            return ACCESS.get(v, v)
+            return LEVELS.get(v, v)
         if isinstance(v, str) and v in self._known and "name" in self._known[v]:
             return self._known[v]["name"]
         if isinstance(v, str) and len(v) > 40:
@@ -159,7 +160,7 @@ class Documents:
             if paths is None:   # never read: list what is sent, without old values
                 paths = [k for k in _flatten(update) if k != "_id"]
             rec["fields"] = {
-                ("access" if path == "ownership.default" else path):
+                ("players" if path == "ownership.default" else path):
                     [self._field_value(path, _lookup(doc, path)),
                      self._field_value(path, _lookup(update, path))]
                 for path in paths}

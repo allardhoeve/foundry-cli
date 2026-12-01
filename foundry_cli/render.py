@@ -30,7 +30,7 @@ def _short(v) -> str:
 
 
 def _change_lines(result: dict) -> list[str]:
-    """A write's result as sentences: 'updated page "X" (id): access inherit -> observer'."""
+    """A write's result as sentences: 'updated page "X" (id): players inherit -> observer'."""
     dry = result["dry_run"]
     past = {"create": "created", "update": "updated", "delete": "deleted"}
     lines = []
