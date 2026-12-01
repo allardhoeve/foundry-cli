@@ -2,7 +2,7 @@
 
 import pytest
 
-import hexgrid as hg
+from foundry_cli.hexmap import hexgrid as hg
 
 
 def test_parse_hex():

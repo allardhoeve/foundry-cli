@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import ImageFont
 
-_FONTS = Path(__file__).parent / "third_party" / "foundryvtt-shadowdark" / "system" / "fonts"
+_FONTS = Path(__file__).parents[2] / "third_party" / "foundryvtt-shadowdark" / "system" / "fonts"
 
 # Font family (as Foundry knows it) -> file to measure with. Both ship with
 # the Shadowdark system.

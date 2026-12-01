@@ -5,6 +5,7 @@ import json
 from click.testing import CliRunner
 from test_hexmap import _setup, scene  # noqa: F401  (scene is a fixture)
 
+from foundry_cli import hexmap
 from foundry_cli import journal as journals
 from foundry_cli.cli import cli
 
@@ -92,9 +93,9 @@ def test_hexmap_label_dry_run(client, scene):  # noqa: F811
     _setup(client, scene)
     out = _run("hexmap", "label", "0816", "Wormden Keep", "--scene", scene, "--dry-run")
     assert out["changes"] == [{"action": "create", "kind": "drawing", "name": "label 0816"}]
-    assert client.hexmap_list(scene) == []
+    assert hexmap.list_(client, scene) == []
 
-    client.hexmap_label(scene, "0816", "Wormden Keep", None, None)
+    hexmap.label(client, scene, "0816", "Wormden Keep", None, None)
     out = _run("hexmap", "label", "0816", "--public", "--scene", scene, "--dry-run")
     assert out["changes"][0]["fields"] == {"hidden": [True, False]}
 

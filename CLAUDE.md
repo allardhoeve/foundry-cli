@@ -82,9 +82,9 @@ Every write command takes `--dry-run`: it shows what would change and writes not
 
 ## Hex maps and the companion module
 
-`foundry hexmap` draws labels, hex numbers and calibration anchors as Drawings tagged `flags.world.hexmap.kind` = `label` | `number` | `anchor`. The Foundry module in `module/` (released separately via `module-v*` tags) relies on that flag to toggle labels and numbers per user. Change the flag on one side and you must change it on the other: `foundry_cli/client.py` / `hexstyle.py` and `module/src/hexmap.js`.
+`foundry hexmap` draws labels, hex numbers and calibration anchors as Drawings tagged `flags.world.hexmap.kind` = `label` | `number` | `anchor`. The Foundry module in `module/` (released separately via `module-v*` tags) relies on that flag to toggle labels and numbers per user. Change the flag on one side and you must change it on the other: `foundry_cli/hexmap/` and `module/src/hexmap.js`.
 
-Text boxes are sized by measuring with the Shadowdark submodule's font files (`hexstyle.py`, Pillow). There is one style on purpose (bold, readable zoomed out); don't add presets without asking.
+Text boxes are sized by measuring with the Shadowdark submodule's font files (`foundry_cli/hexmap/hexstyle.py`, Pillow). There is one style on purpose (bold, readable zoomed out); don't add presets without asking.
 
 ## Images: `visualize.py`
 

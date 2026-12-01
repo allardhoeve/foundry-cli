@@ -5,8 +5,9 @@ import uuid
 import click
 import pytest
 
-import hexgrid as hg
-import hexstyle
+from foundry_cli import hexmap
+from foundry_cli.hexmap import hexgrid as hg
+from foundry_cli.hexmap import hexstyle
 
 
 @pytest.fixture
@@ -23,9 +24,9 @@ def scene(client):
 
 def _drag_anchors(client, scene_name, true_cal, size=(10, 17)):
     """Simulate the GM dragging each anchor onto its true hex centre."""
-    s = client._find_scene(scene_name)
+    s = hexmap.find_scene(client, scene_name)
     updates = []
-    for d in client._hexmap_drawings(s, "anchor"):
+    for d in hexmap.drawings(s, "anchor"):
         c, r = hg.parse_hex(d["flags"]["world"]["hexmap"]["hex"])
         x, y = hg.hex_center(true_cal, c, r)
         updates.append({"_id": d["_id"],
@@ -39,18 +40,18 @@ TRUE = {"orientation": "rows", "shifted": "even", "col_step": 217.0,
 
 
 def _setup(client, scene):
-    client.hexmap_init(scene, (10, 17), "even")
+    hexmap.init(client, scene, (10, 17), "even")
     _drag_anchors(client, scene, TRUE)
-    return client.hexmap_calibrate(scene)
+    return hexmap.calibrate(client, scene)
 
 
 def test_scene_not_found(client):
     with pytest.raises(click.ClickException, match="not found"):
-        client.hexmap_list("_pytest_no_such_scene")
+        hexmap.list_(client, "_pytest_no_such_scene")
 
 
 def test_init_places_two_hidden_anchor_hexagons(client, scene):
-    anchors = client.hexmap_init(scene, (10, 17), "even")
+    anchors = hexmap.init(client, scene, (10, 17), "even")
     assert sorted(d["flags"]["world"]["hexmap"]["hex"] for d in anchors) == ["0101", "1017"]
     for d in anchors:
         assert d["hidden"] is True
@@ -59,20 +60,20 @@ def test_init_places_two_hidden_anchor_hexagons(client, scene):
 
 
 def test_init_keeps_dragged_anchors(client, scene):
-    client.hexmap_init(scene, (10, 17), "even")
+    hexmap.init(client, scene, (10, 17), "even")
     _drag_anchors(client, scene, TRUE)
     before = {d["_id"]: (d["x"], d["y"])
-              for d in client._hexmap_drawings(client._find_scene(scene), "anchor")}
-    client.hexmap_init(scene, (10, 17), "even")
+              for d in hexmap.drawings(hexmap.find_scene(client, scene), "anchor")}
+    hexmap.init(client, scene, (10, 17), "even")
     after = {d["_id"]: (d["x"], d["y"])
-             for d in client._hexmap_drawings(client._find_scene(scene), "anchor")}
+             for d in hexmap.drawings(hexmap.find_scene(client, scene), "anchor")}
     assert before == after
 
 
 def test_label_requires_calibration(client, scene):
-    client.hexmap_init(scene, (10, 17), "even")
+    hexmap.init(client, scene, (10, 17), "even")
     with pytest.raises(click.ClickException, match="calibrate"):
-        client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
+        hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
 
 
 def test_calibrate_recovers_grid(client, scene):
@@ -84,15 +85,15 @@ def test_calibrate_recovers_grid(client, scene):
 
 
 def test_calibrate_warns_on_wrong_hex(client, scene):
-    client.hexmap_init(scene, (10, 17), "even")
+    hexmap.init(client, scene, (10, 17), "even")
     wrong = dict(TRUE, col_step=180.0)   # anchors one hex short of where they belong
     _drag_anchors(client, scene, wrong)
-    assert client.hexmap_calibrate(scene)["warnings"]
+    assert hexmap.calibrate(client, scene)["warnings"]
 
 
 def test_label_lifecycle(client, scene):
     _setup(client, scene)
-    d = client.hexmap_label(scene, "507", "Wormden Keep", None, None)
+    d = hexmap.label(client, scene, "507", "Wormden Keep", None, None)
     assert d["_created"] and d["hidden"] is True and d["_hex"] == "0507"
     assert d["interface"] is True   # Drawing Role "Information": above the fog
 
@@ -101,28 +102,28 @@ def test_label_lifecycle(client, scene):
     assert hexstyle.box_centre(d) == pytest.approx((x, y), abs=1)
     assert d["fontFamily"] == "JSL Blackletter"
 
-    client.hexmap_label(scene, "0507", None, True, None)
-    assert client.hexmap_list(scene) == [
+    hexmap.label(client, scene, "0507", None, True, None)
+    assert hexmap.list_(client, scene) == [
         {"hex": "0507", "text": "Wormden Keep", "hidden": False, "_id": d["_id"]}]
 
     # New text keeps visibility and doesn't create a second label.
-    client.hexmap_label(scene, "0507", "Wormden (ruined)", None, None)
-    [l] = client.hexmap_list(scene)
+    hexmap.label(client, scene, "0507", "Wormden (ruined)", None, None)
+    [l] = hexmap.list_(client, scene)
     assert (l["text"], l["hidden"]) == ("Wormden (ruined)", False)
 
-    assert client.hexmap_unlabel(scene, "0507") is True
-    assert client.hexmap_list(scene) == []
-    assert client.hexmap_unlabel(scene, "0507") is False
+    assert hexmap.unlabel(client, scene, "0507") is True
+    assert hexmap.list_(client, scene) == []
+    assert hexmap.unlabel(client, scene, "0507") is False
 
 
 def test_label_keeps_manual_position(client, scene):
     _setup(client, scene)
-    d = client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
-    s = client._find_scene(scene)
+    d = hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
+    s = hexmap.find_scene(client, scene)
     client.update("Drawing", [{"_id": d["_id"], "x": 5, "y": 6}], parent=f"Scene.{s['_id']}")
     dragged = hexstyle.box_centre(d | {"x": 5, "y": 6})
-    client.hexmap_label(scene, "0507", "Wormden", None, None)
-    [moved] = client._hexmap_drawings(client._find_scene(scene), "label")
+    hexmap.label(client, scene, "0507", "Wormden", None, None)
+    [moved] = hexmap.drawings(hexmap.find_scene(client, scene), "label")
     # New text, narrower box, same visible centre as where it was dragged.
     assert moved["shape"]["width"] < d["shape"]["width"]
     assert hexstyle.box_centre(moved) == pytest.approx(dragged, abs=1)
@@ -130,32 +131,32 @@ def test_label_keeps_manual_position(client, scene):
 
 def test_label_update_moves_old_label_above_fog(client, scene):
     _setup(client, scene)
-    d = client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
-    s = client._find_scene(scene)
+    d = hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
+    s = hexmap.find_scene(client, scene)
     client.update("Drawing", [{"_id": d["_id"], "interface": False}], parent=f"Scene.{s['_id']}")
-    client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
-    [l] = client._hexmap_drawings(client._find_scene(scene), "label")
+    hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
+    [l] = hexmap.drawings(hexmap.find_scene(client, scene), "label")
     assert l["interface"] is True
 
 
 def test_label_off_map(client, scene):
     _setup(client, scene)
     with pytest.raises(click.ClickException, match="off the map"):
-        client.hexmap_label(scene, "1101", "Nowhere", None, None)
+        hexmap.label(client, scene, "1101", "Nowhere", None, None)
 
 
 def test_numbers_and_remove_leave_labels_alone(client, scene):
     _setup(client, scene)
-    client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
-    assert client.hexmap_numbers(scene) == 170
-    assert client.hexmap_numbers(scene) == 170   # re-run replaces, doesn't double
-    s = client._find_scene(scene)
-    numbers = client._hexmap_drawings(s, "number")
+    hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
+    assert hexmap.numbers(client, scene) == 170
+    assert hexmap.numbers(client, scene) == 170   # re-run replaces, doesn't double
+    s = hexmap.find_scene(client, scene)
+    numbers = hexmap.drawings(s, "number")
     assert len(numbers) == 170
     assert not any(n["hidden"] for n in numbers)   # numbers aren't secret
     assert all(n["interface"] for n in numbers)    # above the fog
-    client.hexmap_numbers(scene, remove=True)
-    s = client._find_scene(scene)
-    assert client._hexmap_drawings(s, "number") == []
-    assert len(client.hexmap_list(scene)) == 1
+    hexmap.numbers(client, scene, remove=True)
+    s = hexmap.find_scene(client, scene)
+    assert hexmap.drawings(s, "number") == []
+    assert len(hexmap.list_(client, scene)) == 1
 

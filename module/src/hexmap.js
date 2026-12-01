@@ -8,7 +8,7 @@
  *
  * foundry-cli tags every Drawing it makes with flags.world.hexmap.kind:
  * "label", "number" or "anchor". Only labels and numbers get a toggle. This
- * contract is shared with hexstyle.py / foundry_cli/client.py in the same repository.
+ * contract is shared with foundry_cli/hexmap/ in the same repository.
  *
  * Each user's choice is kept in a client setting (this browser's
  * localStorage), so it survives a reload. Both start hidden.

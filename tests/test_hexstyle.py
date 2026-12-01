@@ -2,7 +2,7 @@
 
 import pytest
 
-import hexstyle as hs
+from foundry_cli.hexmap import hexstyle as hs
 
 LABEL = hs.LABEL_STYLE
 NUMBER = hs.NUMBER_STYLE
