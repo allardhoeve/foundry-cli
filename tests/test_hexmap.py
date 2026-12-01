@@ -13,13 +13,12 @@ import hexstyle
 def scene(client):
     """A Landel-like hex scene: pointy-top (HEXODDR), size 217, 25% padding."""
     name = f"_pytest_hex_{uuid.uuid4().hex[:8]}"
-    r = client._emit({"type": "Scene", "action": "create", "operation": {"data": [{
+    [s] = client.create("Scene", [{
         "name": name, "width": 2583, "height": 3632, "padding": 0.25,
         "grid": {"type": 2, "size": 217},
-    }]}})
-    scene_id = r["result"][0]["_id"]
+    }])
     yield name
-    client._emit({"type": "Scene", "action": "delete", "operation": {"ids": [scene_id]}})
+    client.delete("Scene", [s["_id"]])
 
 
 def _drag_anchors(client, scene_name, true_cal, size=(10, 17)):
@@ -32,7 +31,7 @@ def _drag_anchors(client, scene_name, true_cal, size=(10, 17)):
         updates.append({"_id": d["_id"],
                         "x": round(x - d["shape"]["width"] / 2),
                         "y": round(y - d["shape"]["height"] / 2)})
-    client._scene_emit(s, "update", {"updates": updates})
+    client.update("Drawing", updates, parent=f"Scene.{s['_id']}")
 
 
 TRUE = {"orientation": "rows", "shifted": "even", "col_step": 217.0,
@@ -120,7 +119,7 @@ def test_label_keeps_manual_position(client, scene):
     _setup(client, scene)
     d = client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
     s = client._find_scene(scene)
-    client._scene_emit(s, "update", {"updates": [{"_id": d["_id"], "x": 5, "y": 6}]})
+    client.update("Drawing", [{"_id": d["_id"], "x": 5, "y": 6}], parent=f"Scene.{s['_id']}")
     dragged = hexstyle.box_centre(d | {"x": 5, "y": 6})
     client.hexmap_label(scene, "0507", "Wormden", None, None)
     [moved] = client._hexmap_drawings(client._find_scene(scene), "label")
@@ -133,7 +132,7 @@ def test_label_update_moves_old_label_above_fog(client, scene):
     _setup(client, scene)
     d = client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
     s = client._find_scene(scene)
-    client._scene_emit(s, "update", {"updates": [{"_id": d["_id"], "interface": False}]})
+    client.update("Drawing", [{"_id": d["_id"], "interface": False}], parent=f"Scene.{s['_id']}")
     client.hexmap_label(scene, "0507", "Wormden Keep", None, None)
     [l] = client._hexmap_drawings(client._find_scene(scene), "label")
     assert l["interface"] is True

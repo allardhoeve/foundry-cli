@@ -54,9 +54,9 @@ def client():
     cfg = make_cfg()
     _wait_for_world(cfg["url"], cfg["world"])
     fc = FoundryClient(cfg)
-    fc.connect()
+    fc.connection.connect()
     yield fc
-    fc.disconnect()
+    fc.connection.disconnect()
 
 
 @pytest.fixture

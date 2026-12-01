@@ -1,11 +1,12 @@
-"""Documents read and written in one run: the cache of what was read, the
-change records every write produces, and --dry-run."""
+"""Documents read and written in one run: get, create, update and delete,
+named after Foundry's own document actions. Underneath they keep a cache
+of what was read, record what every write changes, and implement --dry-run."""
 
 from foundry_cli.connection import Connection
 
 
 # ── Change descriptions ────────────────────────────────────────────────────────
-# Every write goes through Documents._emit, which describes it against the
+# Every write goes through Documents._write, which describes it against the
 # documents read so far: what --dry-run prints, and what writes report.
 
 _MISSING = object()
@@ -42,45 +43,68 @@ def _merge(a: dict, b: dict) -> dict:
     return out
 
 
-class Documents(Connection):
-    def __init__(self, cfg: dict):
-        super().__init__(cfg)
+class Documents:
+    def __init__(self, connection: Connection):
+        self.connection = connection
         # dry_run: describe writes in self.changes but do not send them.
         self.dry_run = False
         self.changes: list[str] = []
         self._known: dict[str, dict] = {}   # documents read so far, by id
 
-    def _emit(self, payload: dict) -> dict:
-        """Send one modifyDocument request. Writes are recorded in
-        self.changes first (see _record); updates that change nothing are not
-        sent, and with dry_run no write is sent."""
-        action = payload.get("action")
-        if action not in ("create", "update", "delete"):
-            return self._send(payload)
-        op = payload["operation"]
-        kind = _KIND.get(payload["type"], payload["type"])
+    def get(self, doc_type: str, query: dict | None = None, pack: str | None = None) -> list[dict]:
+        operation: dict = {"query": query or {}}
+        if pack is not None:
+            operation["pack"] = pack
+        r = self.connection.send({"type": doc_type, "action": "get", "operation": operation})
+        docs = r.get("result", [])
+        self._remember(docs)
+        return docs
+
+    # parent is the uuid of the document that holds embedded ones, such as
+    # "JournalEntry.<id>" for pages or "Scene.<id>" for drawings.
+
+    def create(self, doc_type: str, data: list[dict], parent: str | None = None) -> list[dict]:
+        """Create documents; returns them as created ("(new)" ids on a dry run)."""
+        return self._write(doc_type, "create", {"data": data}, parent)
+
+    def update(self, doc_type: str, updates: list[dict], parent: str | None = None) -> list[dict]:
+        """Apply partial updates, each with an _id; returns the whole resulting
+        documents. Updates that would change nothing are not sent."""
+        return self._write(doc_type, "update", {"updates": updates}, parent)
+
+    def delete(self, doc_type: str, ids: list[str], parent: str | None = None) -> list[str]:
+        """Delete documents by id; returns the ids."""
+        return self._write(doc_type, "delete", {"ids": ids}, parent)
+
+    def _write(self, doc_type: str, action: str, op: dict, parent: str | None) -> list:
+        """Record the write in self.changes (see _record), then send it,
+        unless it changes nothing or this is a dry run."""
+        if parent is not None:
+            op["parentUuid"] = parent
+        kind = _KIND.get(doc_type, doc_type)
         if action == "update":
             given = op["updates"]
             op["updates"] = [u for u in given if self._changed_paths(u) != []]
             if not op["updates"]:
                 if len(given) == 1:
                     self.changes.append(self._record("unchanged", kind, self._known[given[0]["_id"]]))
-                return {"result": [self._known[u["_id"]] for u in given]}
+                return [self._known[u["_id"]] for u in given]
         self.changes += self._records(kind, action, op)
         if self.dry_run:
             if action == "create":
-                return {"result": [d | {"_id": "(new)"} for d in op["data"]]}
+                return [d | {"_id": "(new)"} for d in op["data"]]
             if action == "delete":
-                return {"result": op["ids"]}
-            return {"result": [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]}
-        r = self._send(payload)
-        if action == "update":
-            # Foundry returns only the diff; report the whole resulting document.
-            r["result"] = [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]
-            for doc in r["result"]:
-                if doc["_id"] in self._known:
-                    self._known[doc["_id"]] = doc
-        return r
+                return op["ids"]
+            return [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]
+        r = self.connection.send({"type": doc_type, "action": action, "operation": op})
+        if action != "update":
+            return r["result"]
+        # Foundry returns only the diff; report the whole resulting document.
+        docs = [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]
+        for doc in docs:
+            if doc["_id"] in self._known:
+                self._known[doc["_id"]] = doc
+        return docs
 
     def _remember(self, docs: list) -> None:
         for d in docs:
@@ -155,16 +179,3 @@ class Documents(Connection):
             return [self._record(action, kind, self._known.get(u["_id"], {"_id": u["_id"]}), u)
                     for u in docs]
         return [self._record(action, kind, d) for d in docs]
-
-    def _get(self, doc_type: str, query: dict | None = None, pack: str | None = None) -> list:
-        operation: dict = {"query": query or {}}
-        if pack is not None:
-            operation["pack"] = pack
-        r = self._emit({
-            "type": doc_type,
-            "action": "get",
-            "operation": operation,
-        })
-        docs = r.get("result", [])
-        self._remember(docs)
-        return docs

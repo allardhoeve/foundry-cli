@@ -1,4 +1,4 @@
-"""The connection to Foundry: config, login, world check, and _send, the only
+"""The connection to Foundry: config, login, world check, and send, the only
 code that puts a request on the wire.
 
 Credentials are loaded from .env (or env vars):
@@ -129,7 +129,7 @@ class Connection:
     def connect(self):
         self._check_world()
         self._http.get(f"{self._url}/join")
-        user_id = self._user_id = self._discover_user_id()
+        user_id = self.user_id = self._discover_user_id()
         # v14 rejects the join POST without a same-origin fetch header, and
         # expects username + userId in place of the old lowercase userid.
         r = self._http.post(f"{self._url}/join",
@@ -148,7 +148,8 @@ class Connection:
             self._sio.disconnect()
             self._connected = False
 
-    def _send(self, payload: dict) -> dict:
+    def send(self, payload: dict) -> dict:
+        """One modifyDocument request, as is; connects on first use."""
         if not self._connected:
             self.connect()
         result: list = [None]

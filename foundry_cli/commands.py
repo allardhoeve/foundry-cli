@@ -35,7 +35,7 @@ def _with_client(f, dry_run: bool, args, kwargs):
     try:
         return client, f(client, *args, **kwargs)
     finally:
-        client.disconnect()
+        client.connection.disconnect()
 
 
 def _read_command(summary=None, layout=None):

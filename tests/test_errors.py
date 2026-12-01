@@ -5,18 +5,17 @@ import pytest
 
 from conftest import make_cfg
 from foundry_cli.client import FoundryClient
+from foundry_cli.connection import Connection
 
 
 def test_wrong_world(client):
-    fc = FoundryClient(make_cfg(world="wrong-world-xyz"))
     with pytest.raises(click.ClickException, match="wrong-world-xyz"):
-        fc.connect()
+        Connection(make_cfg(world="wrong-world-xyz")).connect()
 
 
 def test_bad_password(client):
-    fc = FoundryClient(make_cfg(gm_password="definitely-wrong"))
     with pytest.raises(Exception):
-        fc.connect()
+        Connection(make_cfg(gm_password="definitely-wrong")).connect()
 
 
 def test_journal_not_found(client):
@@ -48,12 +47,12 @@ def _flaky_connect(monkeypatch, failures: int = 0, fail_on: set[int] = frozenset
 
 def test_connect_retries_with_exponential_backoff(client, monkeypatch):
     calls, sleeps = _flaky_connect(monkeypatch, failures=3)
-    fc = FoundryClient(make_cfg())
-    fc.connect()
-    fc.disconnect()
+    conn = Connection(make_cfg())
+    conn.connect()
+    conn.disconnect()
     assert calls[0] == 5          # 3 failures, then both connects succeed
     assert len(sleeps) == 3
-    base = FoundryClient._BACKOFF_BASE
+    base = Connection._BACKOFF_BASE
     for n, slept in enumerate(sleeps):   # base * 2^n, plus up to 50% jitter
         assert base * 2 ** n <= slept <= base * 2 ** n * 1.5
 
@@ -61,9 +60,9 @@ def test_connect_retries_with_exponential_backoff(client, monkeypatch):
 def test_connect_gives_up_with_a_clear_retryable_error(client, monkeypatch):
     calls, sleeps = _flaky_connect(monkeypatch, failures=100)
     with pytest.raises(click.ClickException, match="safe to retry"):
-        FoundryClient(make_cfg()).connect()
-    assert calls[0] == FoundryClient._CONNECT_ATTEMPTS
-    assert len(sleeps) == FoundryClient._CONNECT_ATTEMPTS - 1
+        Connection(make_cfg()).connect()
+    assert calls[0] == Connection._CONNECT_ATTEMPTS
+    assert len(sleeps) == Connection._CONNECT_ATTEMPTS - 1
 
 
 def test_both_connections_retry(client, monkeypatch):
@@ -71,7 +70,7 @@ def test_both_connections_retry(client, monkeypatch):
     # connection (a reused Client) fails, call 4 succeeds.
     calls, sleeps = _flaky_connect(monkeypatch, fail_on={1, 3})
     fc = FoundryClient(make_cfg())
-    fc.connect()
-    assert fc._emit({"type": "Scene", "action": "get", "operation": {"query": {}}})
-    fc.disconnect()
+    fc.connection.connect()
+    assert isinstance(fc.get("Scene"), list)
+    fc.connection.disconnect()
     assert calls[0] == 4 and len(sleeps) == 2

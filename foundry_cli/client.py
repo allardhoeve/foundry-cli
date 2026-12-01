@@ -6,6 +6,7 @@ import click
 
 import hexgrid
 import hexstyle
+from foundry_cli.connection import Connection
 from foundry_cli.documents import Documents
 
 
@@ -85,27 +86,25 @@ def _attack_inputs(actor: dict) -> dict:
 
 
 class FoundryClient(Documents):
+    def __init__(self, cfg: dict):
+        super().__init__(Connection(cfg))
+
     def _find_journal(self, name: str) -> dict:
-        for j in self._get("JournalEntry"):
+        for j in self.get("JournalEntry"):
             if j["name"] == name:
                 return j
         raise click.ClickException(f"Journal '{name}' not found")
 
     def _find_or_create_folder(self, name: str) -> str:
-        for f in self._get("Folder", {"type": "JournalEntry"}):
+        for f in self.get("Folder", {"type": "JournalEntry"}):
             if f["name"].lower() == name.lower():
                 return f["_id"]
-        r = self._emit({
-            "type": "Folder",
-            "action": "create",
-            "operation": {"data": [{"name": name, "type": "JournalEntry"}]},
-        })
-        return r["result"][0]["_id"]
+        return self.create("Folder", [{"name": name, "type": "JournalEntry"}])[0]["_id"]
 
     # ── Actor ─────────────────────────────────────────────────────────────────
 
     def get_actors(self) -> list:
-        return self._get("Actor")
+        return self.get("Actor")
 
     def actor_show(self, name: str | None = None) -> list[dict]:
         """Attack-relevant inputs per Player actor (Shadowdark). Raw values, no math."""
@@ -131,7 +130,7 @@ class FoundryClient(Documents):
         _, package, pack_name, doc_type, doc_id = parts
         pack = f"{package}.{pack_name}"
         try:
-            docs = self._get(doc_type, {"_id": doc_id}, pack=pack)
+            docs = self.get(doc_type, {"_id": doc_id}, pack=pack)
         except click.ClickException as e:
             # Foundry reports an unknown pack as a JS TypeError on packData.
             if "packData" in e.message:
@@ -144,7 +143,7 @@ class FoundryClient(Documents):
     # ── Journal ───────────────────────────────────────────────────────────────
 
     def get_journals(self) -> list:
-        return self._get("JournalEntry")
+        return self.get("JournalEntry")
 
     def journal_upsert(self, title: str, folder: str | None, public: bool) -> dict:
         folder_id = self._find_or_create_folder(folder) if folder else None
@@ -155,32 +154,18 @@ class FoundryClient(Documents):
             update: dict = {"_id": existing[0]["_id"], "ownership": ownership}
             if folder_id is not None:
                 update["folder"] = folder_id
-            r = self._emit({
-                "type": "JournalEntry",
-                "action": "update",
-                "operation": {"updates": [update]},
-            })
-            return r["result"][0]
+            return self.update("JournalEntry", [update])[0]
 
         data: dict = {"name": title, "ownership": ownership}
         if folder_id is not None:
             data["folder"] = folder_id
-        r = self._emit({
-            "type": "JournalEntry",
-            "action": "create",
-            "operation": {"data": [data]},
-        })
-        return r["result"][0]
+        return self.create("JournalEntry", [data])[0]
 
     def journal_delete(self, title: str) -> bool:
         matches = [j for j in self.get_journals() if j["name"] == title]
         if not matches:
             return False
-        self._emit({
-            "type": "JournalEntry",
-            "action": "delete",
-            "operation": {"ids": [j["_id"] for j in matches]},
-        })
+        self.delete("JournalEntry", [j["_id"] for j in matches])
         return True
 
     # ── Category ──────────────────────────────────────────────────────────────
@@ -193,29 +178,16 @@ class FoundryClient(Documents):
         for cat in j.get("categories", []):
             if cat["name"] == name:
                 return cat
-        r = self._emit({
-            "type": "JournalEntryCategory",
-            "action": "create",
-            "operation": {
-                "data": [{"name": name}],
-                "parentUuid": f"JournalEntry.{j['_id']}",
-            },
-        })
-        return r["result"][0]
+        return self.create("JournalEntryCategory", [{"name": name}],
+                           parent=f"JournalEntry.{j['_id']}")[0]
 
     def category_delete(self, journal_name: str, name: str) -> bool:
         j = self._find_journal(journal_name)
         matches = [c for c in j.get("categories", []) if c["name"] == name]
         if not matches:
             return False
-        self._emit({
-            "type": "JournalEntryCategory",
-            "action": "delete",
-            "operation": {
-                "ids": [c["_id"] for c in matches],
-                "parentUuid": f"JournalEntry.{j['_id']}",
-            },
-        })
+        self.delete("JournalEntryCategory", [c["_id"] for c in matches],
+                    parent=f"JournalEntry.{j['_id']}")
         return True
 
     # ── Page ──────────────────────────────────────────────────────────────────
@@ -299,32 +271,15 @@ class FoundryClient(Documents):
 
         existing = [p for p in j.get("pages", []) if p["name"] == title]
         if existing:
-            r = self._emit({
-                "type": "JournalEntryPage",
-                "action": "update",
-                "operation": {
-                    "updates": [{"_id": existing[0]["_id"], **page_data}],
-                    "parentUuid": parent_uuid,
-                },
-            })
+            [page] = self.update("JournalEntryPage", [{"_id": existing[0]["_id"], **page_data}],
+                                 parent=parent_uuid)
         else:
-            r = self._emit({
-                "type": "JournalEntryPage",
-                "action": "create",
-                "operation": {
-                    "data": [page_data],
-                    "parentUuid": parent_uuid,
-                },
-            })
+            [page] = self.create("JournalEntryPage", [page_data], parent=parent_uuid)
 
         if sort_updates:
-            self._emit({
-                "type": "JournalEntryPage",
-                "action": "update",
-                "operation": {"updates": sort_updates, "parentUuid": parent_uuid},
-            })
+            self.update("JournalEntryPage", sort_updates, parent=parent_uuid)
 
-        page = dict(r["result"][0])
+        page = dict(page)
         cat_map = {c["_id"]: c["name"] for c in j.get("categories", [])}
         page["_category_name"] = cat_map.get(page.get("category"), "")
         return page
@@ -340,11 +295,7 @@ class FoundryClient(Documents):
             {"_id": by_name[t]["_id"], "sort": (i + 1) * 100000}
             for i, t in enumerate(titles)
         ]
-        self._emit({
-            "type": "JournalEntryPage",
-            "action": "update",
-            "operation": {"updates": updates, "parentUuid": parent_uuid},
-        })
+        self.update("JournalEntryPage", updates, parent=parent_uuid)
         return len(updates)
 
     def page_delete(self, journal_name: str, title: str) -> bool:
@@ -352,14 +303,8 @@ class FoundryClient(Documents):
         matches = [p for p in j.get("pages", []) if p["name"] == title]
         if not matches:
             return False
-        self._emit({
-            "type": "JournalEntryPage",
-            "action": "delete",
-            "operation": {
-                "ids": [p["_id"] for p in matches],
-                "parentUuid": f"JournalEntry.{j['_id']}",
-            },
-        })
+        self.delete("JournalEntryPage", [p["_id"] for p in matches],
+                    parent=f"JournalEntry.{j['_id']}")
         return True
 
     # ── Hex map ───────────────────────────────────────────────────────────────
@@ -368,7 +313,7 @@ class FoundryClient(Documents):
     # The scene keeps its setup and calibration in flags.world.hexmap.
 
     def _find_scene(self, name: str) -> dict:
-        scenes = self._get("Scene")
+        scenes = self.get("Scene")
         matches = [s for s in scenes if s["name"] == name]
         if not matches:
             names = ", ".join(sorted(s["name"] for s in scenes)) or "(none)"
@@ -408,12 +353,8 @@ class FoundryClient(Documents):
                 f"their printed hexes, then run:\n  foundry hexmap calibrate --scene \"{n}\"")
         return cfg
 
-    def _scene_emit(self, scene: dict, action: str, operation: dict) -> dict:
-        operation["parentUuid"] = f"Scene.{scene['_id']}"
-        return self._emit({"type": "Drawing", "action": action, "operation": operation})
-
     def _drawing_base(self, scene: dict, kind: str, hex_id: str) -> dict:
-        data = {"author": self._user_id,
+        data = {"author": self.connection.user_id,
                 "flags": {"world": {"hexmap": {"kind": kind, "hex": hex_id}}}}
         level = scene.get("initialLevel")
         if level:
@@ -433,11 +374,7 @@ class FoundryClient(Documents):
                 | {"hidden": hidden, "interface": True})
 
     def _scene_update_cfg(self, scene: dict, cfg: dict) -> None:
-        self._emit({
-            "type": "Scene", "action": "update",
-            "operation": {"updates": [{"_id": scene["_id"],
-                                       "flags": {"world": {"hexmap": cfg}}}]},
-        })
+        self.update("Scene", [{"_id": scene["_id"], "flags": {"world": {"hexmap": cfg}}}])
 
     def hexmap_init(self, scene_name: str, size: tuple[int, int], shifted: str) -> list[dict]:
         """Place (or keep) the two anchor hexagons. Returns the anchors."""
@@ -452,7 +389,7 @@ class FoundryClient(Documents):
                     for d in self._hexmap_drawings(scene, "anchor")}
         stale = [d["_id"] for h, d in existing.items() if h not in wanted_ids]
         if stale:
-            self._scene_emit(scene, "delete", {"ids": stale})
+            self.delete("Drawing", stale, parent=f"Scene.{scene['_id']}")
 
         w, h = hexgrid.hex_dims(grid["size"], orientation)
         rx, ry, rw, rh = hexgrid.scene_rect(scene["width"], scene["height"],
@@ -474,7 +411,7 @@ class FoundryClient(Documents):
                 "textAlpha": 1, "hidden": True,
             })
         if new:
-            self._scene_emit(scene, "create", {"data": new})
+            self.create("Drawing", new, parent=f"Scene.{scene['_id']}")
 
         cfg = dict(self._hexmap_cfg(scene))
         cfg.update({"size": [cols, rows], "shifted": shifted})
@@ -530,7 +467,7 @@ class FoundryClient(Documents):
         scene = self._find_scene(scene_name)
         old = [d["_id"] for d in self._hexmap_drawings(scene, "number")]
         if old:
-            self._scene_emit(scene, "delete", {"ids": old})
+            self.delete("Drawing", old, parent=f"Scene.{scene['_id']}")
         if remove:
             return 0
         cfg = self._require_calibration(scene)
@@ -542,7 +479,7 @@ class FoundryClient(Documents):
                 hex_id = hexgrid.fmt_hex(c, r)
                 data.append(self._boxed_drawing(scene, "number", hex_id, hex_id, x, y,
                                                 hexstyle.NUMBER_STYLE, hidden=False))
-        self._scene_emit(scene, "create", {"data": data})
+        self.create("Drawing", data, parent=f"Scene.{scene['_id']}")
         return len(data)
 
     def hexmap_label(self, scene_name: str, hex_str: str, text: str | None,
@@ -572,7 +509,7 @@ class FoundryClient(Documents):
                 box = hexstyle.boxed_text(text if text is not None else d.get("text", ""),
                                           x, y, hexstyle.LABEL_STYLE)
                 update |= {k: box[k] for k in ("x", "y", "shape", "text")}
-            self._scene_emit(scene, "update", {"updates": [update]})
+            self.update("Drawing", [update], parent=f"Scene.{scene['_id']}")
             return d | update | {"_hex": hex_id, "_created": False}
 
         if text is None:
@@ -582,8 +519,8 @@ class FoundryClient(Documents):
         x, y = hexgrid.label_point(cal, col, row, pos or cfg["label_pos"])
         data = self._boxed_drawing(scene, "label", hex_id, text, x, y,
                                    hexstyle.LABEL_STYLE, hidden=not public)
-        r = self._scene_emit(scene, "create", {"data": [data]})
-        return r["result"][0] | {"_hex": hex_id, "_created": True}
+        [label] = self.create("Drawing", [data], parent=f"Scene.{scene['_id']}")
+        return label | {"_hex": hex_id, "_created": True}
 
     def hexmap_list(self, scene_name: str) -> list[dict]:
         scene = self._find_scene(scene_name)
@@ -602,5 +539,5 @@ class FoundryClient(Documents):
                if d["flags"]["world"]["hexmap"]["hex"] == hex_id]
         if not ids:
             return False
-        self._scene_emit(scene, "delete", {"ids": ids})
+        self.delete("Drawing", ids, parent=f"Scene.{scene['_id']}")
         return True

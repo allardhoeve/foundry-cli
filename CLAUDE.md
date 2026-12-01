@@ -18,8 +18,8 @@ Credentials are loaded from `.env` (see `.env` for required keys). The active wo
 
 `foundry.py` is only the entry script; the code is in `foundry_cli/`. Each layer below builds on the one before it:
 
-- `connection.py`: config, login, world check, connect retry, and `_send`, the only code that talks to Foundry
-- `documents.py`: the cache of documents read so far, change records, `--dry-run` (`_emit`, `_get`)
+- `connection.py`: config, login, world check, connect retry, and `send`, the only code that talks to Foundry
+- `documents.py`: `get`, `create`, `update` and `delete`, named after Foundry's document actions. Every read and write goes through these. They keep the cache of documents read so far, record what each write changes, and implement `--dry-run`. Embedded documents (pages, categories, drawings) take `parent`, the uuid of the document that holds them, such as `"Scene.<id>"`.
 - `client.py`: `FoundryClient`, every feature's operations
 - `render.py`: the json and table renderers
 - `commands.py`: `_read_command` / `_write_command`, the one CLI seam
