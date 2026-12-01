@@ -10,7 +10,7 @@ from foundry_cli.connection import Connection
 # documents read so far: what --dry-run prints, and what writes report.
 
 _MISSING = object()
-_ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
+ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
 _KIND = {"JournalEntry": "journal", "JournalEntryPage": "page",
          "JournalEntryCategory": "category", "Drawing": "drawing",
          "Scene": "scene", "Folder": "folder"}
@@ -141,7 +141,7 @@ class Documents:
         if v is _MISSING:
             return None
         if path == "ownership.default":
-            return _ACCESS.get(v, v)
+            return ACCESS.get(v, v)
         if isinstance(v, str) and v in self._known and "name" in self._known[v]:
             return self._known[v]["name"]
         if isinstance(v, str) and len(v) > 40:

@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env.test", override=True)
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from foundry_cli import journal as journals  # noqa: E402
 from foundry_cli.client import FoundryClient  # noqa: E402
 
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "compose.yml"
@@ -63,6 +64,6 @@ def client():
 def journal(client):
     """Unique journal per test; deleted on teardown."""
     name = f"_pytest_{uuid.uuid4().hex[:8]}"
-    client.journal_upsert(name, folder=None, public=False)
+    journals.upsert(client, name, folder=None, public=False)
     yield name
-    client.journal_delete(name)
+    journals.delete(client, name)

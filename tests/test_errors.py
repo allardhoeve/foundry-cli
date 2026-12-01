@@ -2,8 +2,9 @@ import os
 
 import click
 import pytest
-
 from conftest import make_cfg
+
+from foundry_cli import journal as journals
 from foundry_cli.client import FoundryClient
 from foundry_cli.connection import Connection
 
@@ -20,7 +21,7 @@ def test_bad_password(client):
 
 def test_journal_not_found(client):
     with pytest.raises(click.ClickException, match="not found"):
-        client.page_list("_pytest_no_such_journal")
+        journals.page_list(client, "_pytest_no_such_journal")
 
 
 
@@ -29,6 +30,7 @@ def _flaky_connect(monkeypatch, failures: int = 0, fail_on: set[int] = frozenset
     `fail_on`) fail like a missed handshake; record backoff sleeps instead of
     sleeping."""
     import socketio
+
     from foundry_cli import connection
     orig = socketio.Client.connect
     calls, sleeps = [0], []

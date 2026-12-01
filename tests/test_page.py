@@ -1,60 +1,62 @@
 import click
 import pytest
 
+from foundry_cli import journal as journals
+
 
 def test_upsert_creates(client, journal):
-    r = client.page_upsert(journal, "Overview", None, 1, False, "<p>Hello</p>")
+    r = journals.page_upsert(client, journal, "Overview", None, 1, False, "<p>Hello</p>")
     assert r["name"] == "Overview"
     assert "_id" in r
 
 
 def test_upsert_idempotent(client, journal):
-    r1 = client.page_upsert(journal, "Overview", None, 1, False, "<p>v1</p>")
-    r2 = client.page_upsert(journal, "Overview", None, 1, False, "<p>v2</p>")
+    r1 = journals.page_upsert(client, journal, "Overview", None, 1, False, "<p>v1</p>")
+    r2 = journals.page_upsert(client, journal, "Overview", None, 1, False, "<p>v2</p>")
     assert r1["_id"] == r2["_id"]
-    dupes = [p for p in client.page_list(journal) if p["name"] == "Overview"]
+    dupes = [p for p in journals.page_list(client, journal) if p["name"] == "Overview"]
     assert len(dupes) == 1
 
 
 def test_upsert_level(client, journal):
-    r = client.page_upsert(journal, "Sub", None, 2, False, "<p>sub</p>")
+    r = journals.page_upsert(client, journal, "Sub", None, 2, False, "<p>sub</p>")
     assert r["title"]["level"] == 2
 
 
 def test_upsert_public(client, journal):
-    r = client.page_upsert(journal, "Public", None, 1, True, "<p>pub</p>")
+    r = journals.page_upsert(client, journal, "Public", None, 1, True, "<p>pub</p>")
     assert r["ownership"]["default"] == 2  # OBSERVER
 
 
 def test_upsert_inherit(client, journal):
-    r = client.page_upsert(journal, "Private", None, 1, False, "<p>priv</p>")
+    r = journals.page_upsert(client, journal, "Private", None, 1, False, "<p>priv</p>")
     assert r["ownership"]["default"] == -1  # INHERIT — follows parent journal
 
 
 def test_upsert_with_category(client, journal):
-    client.category_upsert(journal, "NPCs")
-    r = client.page_upsert(journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
+    journals.category_upsert(client, journal, "NPCs")
+    r = journals.page_upsert(client, journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
     assert r["name"] == "Grimlash"
-    pages = client.page_list(journal)
+    pages = journals.page_list(client, journal)
     page = next(p for p in pages if p["name"] == "Grimlash")
     assert page["_category_name"] == "NPCs"
 
 
 def test_upsert_missing_category(client, journal):
     with pytest.raises(click.ClickException, match="Category 'NoSuchCat' not found"):
-        client.page_upsert(journal, "X", "NoSuchCat", 1, False, "<p>x</p>")
+        journals.page_upsert(client, journal, "X", "NoSuchCat", 1, False, "<p>x</p>")
 
 
 def test_upsert_missing_category_hint(client, journal):
     with pytest.raises(click.ClickException) as exc_info:
-        client.page_upsert(journal, "X", "NoSuchCat", 1, False, "<p>x</p>")
+        journals.page_upsert(client, journal, "X", "NoSuchCat", 1, False, "<p>x</p>")
     assert "category upsert" in exc_info.value.format_message()
 
 
 def test_list_columns(client, journal):
-    client.category_upsert(journal, "Places")
-    client.page_upsert(journal, "Ravensmoor", "Places", 1, False, "<p>town</p>")
-    pages = client.page_list(journal)
+    journals.category_upsert(client, journal, "Places")
+    journals.page_upsert(client, journal, "Ravensmoor", "Places", 1, False, "<p>town</p>")
+    pages = journals.page_list(client, journal)
     page = next(p for p in pages if p["name"] == "Ravensmoor")
     assert page["_category_name"] == "Places"
     assert page["title"]["level"] == 1
@@ -62,22 +64,24 @@ def test_list_columns(client, journal):
 
 
 def test_delete(client, journal):
-    client.page_upsert(journal, "ToDelete", None, 1, False, "<p>bye</p>")
-    assert client.page_delete(journal, "ToDelete") is True
-    assert not any(p["name"] == "ToDelete" for p in client.page_list(journal))
+    journals.page_upsert(client, journal, "ToDelete", None, 1, False, "<p>bye</p>")
+    assert journals.page_delete(client, journal, "ToDelete") is True
+    assert not any(p["name"] == "ToDelete" for p in journals.page_list(client, journal))
 
 
 def test_delete_not_found(client, journal):
-    assert client.page_delete(journal, "_nonexistent") is False
+    assert journals.page_delete(client, journal, "_nonexistent") is False
 
 
 def test_list_prints_a_compact_json_summary(client, journal):
     import json
+
     from click.testing import CliRunner
+
     import foundry
 
-    client.category_upsert(journal, "NPCs")
-    client.page_upsert(journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
+    journals.category_upsert(client, journal, "NPCs")
+    journals.page_upsert(client, journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
     runner = CliRunner()
     r = runner.invoke(foundry.cli, ["journal", "page", "list", "--journal", journal])
     assert r.exit_code == 0, r.output
@@ -97,11 +101,13 @@ def test_list_prints_a_compact_json_summary(client, journal):
 
 def test_show_prints_one_page_with_content(client, journal):
     import json
+
     from click.testing import CliRunner
+
     import foundry
 
-    client.page_upsert(journal, "Grimlash", None, 1, False, "<p>orc</p>")
-    client.page_upsert(journal, "Other", None, 1, False, "<p>x</p>")
+    journals.page_upsert(client, journal, "Grimlash", None, 1, False, "<p>orc</p>")
+    journals.page_upsert(client, journal, "Other", None, 1, False, "<p>x</p>")
     r = CliRunner().invoke(foundry.cli, ["journal", "page", "show", "--journal", journal,
                                          "--title", "Grimlash"])
     assert r.exit_code == 0, r.output
@@ -115,19 +121,21 @@ def test_show_prints_one_page_with_content(client, journal):
 
 def test_reorder_takes_repeated_titles(client, journal):
     from click.testing import CliRunner
+
     import foundry
 
     for t in ("A", "B", "C"):
-        client.page_upsert(journal, t, None, 1, False, f"<p>{t}</p>")
+        journals.page_upsert(client, journal, t, None, 1, False, f"<p>{t}</p>")
     r = CliRunner().invoke(foundry.cli, ["journal", "page", "reorder", "--journal", journal,
                                          "--title", "C", "--title", "A", "--title", "B"])
     assert r.exit_code == 0, r.output
-    order = [p["name"] for p in sorted(client.page_list(journal), key=lambda p: p["sort"])]
+    order = [p["name"] for p in sorted(journals.page_list(client, journal), key=lambda p: p["sort"])]
     assert order == ["C", "A", "B"]
 
 
 def test_upsert_needs_exactly_one_content_source(tmp_path):
     from click.testing import CliRunner
+
     import foundry
 
     base = ["journal", "page", "upsert", "--journal", "J", "--title", "T"]
@@ -140,10 +148,11 @@ def test_upsert_needs_exactly_one_content_source(tmp_path):
 
 def test_table_is_for_people(client, journal):
     from click.testing import CliRunner
+
     import foundry
 
-    client.category_upsert(journal, "NPCs")
-    client.page_upsert(journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
+    journals.category_upsert(client, journal, "NPCs")
+    journals.page_upsert(client, journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
     r = CliRunner().invoke(foundry.cli, ["journal", "page", "list", "--journal", journal,
                                          "--format", "table"])
     assert r.exit_code == 0, r.output

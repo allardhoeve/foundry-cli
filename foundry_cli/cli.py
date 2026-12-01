@@ -1,14 +1,11 @@
 """The click command tree."""
 
-from pathlib import Path
-
 import click
 
 import hexgrid
-from foundry_cli import actor, compendium
+from foundry_cli import actor, compendium, journal
 from foundry_cli.client import FoundryClient
 from foundry_cli.commands import _Arg, _read_command, _WorkflowGroup, _write_command
-from foundry_cli.documents import _ACCESS
 
 
 _COMMAND_TREE = """\
@@ -46,33 +43,6 @@ _COMMAND_TREE = """\
 """
 
 
-# ── Compact JSON ───────────────────────────────────────────────────────────────
-# Reads print one summary per document; --full prints the raw Foundry
-# documents (large: page HTML, actor items, _stats).
-
-def _access(doc: dict) -> str | None:
-    """Default (all players) ownership as a word; per-user grants are ignored."""
-    level = doc.get("ownership", {}).get("default")
-    return _ACCESS.get(level, level)
-
-
-def _journal_summary(j: dict) -> dict:
-    return {"id": j["_id"], "name": j["name"], "folder": j.get("folder"),
-            "access": _access(j), "pages": len(j.get("pages", [])),
-            "categories": len(j.get("categories", []))}
-
-
-def _category_summary(c: dict) -> dict:
-    return {"id": c["_id"], "name": c["name"], "sort": c.get("sort")}
-
-
-def _page_summary(p: dict) -> dict:
-    return {"id": p["_id"], "name": p["name"], "type": p.get("type"),
-            "category": p.get("_category_name") or None,
-            "level": p.get("title", {}).get("level"), "access": _access(p),
-            "sort": p.get("sort")}
-
-
 class _VerbatimEpilog(click.Group):
     def format_epilog(self, ctx, formatter):
         if self.epilog:
@@ -81,214 +51,9 @@ class _VerbatimEpilog(click.Group):
             formatter.write(self.epilog)
 
 
-_journal_opt = click.option("--journal", "journal_name", required=True,
-                            help="Journal name, exact (case-sensitive).")
-
-
 @click.group(cls=_VerbatimEpilog, epilog=_COMMAND_TREE)
 def cli():
     """Foundry VTT CLI — manage world content via Socket.io."""
-
-
-@cli.group()
-def journal():
-    """Journal entries, their categories and their pages."""
-
-
-# ── journal list / upsert / delete ────────────────────────────────────────────
-
-@journal.command("list")
-@_read_command(_journal_summary)
-def journal_list(client: FoundryClient):
-    """List all journal entries.
-
-    Fields: id, name, folder (id or null), access (players' default:
-    none, limited, observer, owner), pages and categories (counts).
-    """
-    return client.get_journals()
-
-
-@journal.command("upsert")
-@click.option("--title", required=True, help="Journal name, exact (case-sensitive).")
-@click.option("--folder", default=None,
-              help="Journal folder name (case-insensitive); created if absent. "
-                   "Omit to leave the folder as is.")
-@click.option("--public", is_flag=True,
-              help="Players can see the journal (observer). Without it the journal "
-                   "is set to private (none), even if it was public.")
-@_write_command
-def journal_upsert_cmd(client: FoundryClient, title: str, folder: str | None, public: bool):
-    """Create a journal entry, or update its access and folder.
-
-    If several journals have this name, the first one is updated.
-    Returns the changes and the resulting state (fields as in journal list).
-    """
-    return _journal_summary(client.journal_upsert(title, folder=folder, public=public))
-
-
-@journal.command("delete")
-@click.option("--title", required=True, help="Journal name, exact (case-sensitive).")
-@_write_command
-def journal_delete_cmd(client: FoundryClient, title: str):
-    """Delete every journal with this name, with all their pages.
-
-    No confirmation: use --dry-run to see what would go. Fails if none matches.
-    """
-    if not client.journal_delete(title):
-        raise click.ClickException(f"Not found: {title}")
-
-
-# ── journal category ──────────────────────────────────────────────────────────
-
-@journal.group()
-def category():
-    """Named groups of pages within a journal."""
-
-
-@category.command("list")
-@_journal_opt
-@_read_command(_category_summary)
-def category_list(client: FoundryClient, journal_name: str):
-    """List categories in a journal.
-
-    Fields: id, name, sort.
-    """
-    return client.category_list(journal_name)
-
-
-@category.command("upsert")
-@_journal_opt
-@click.option("--name", required=True, help="Category name, exact (case-sensitive).")
-@_write_command
-def category_upsert_cmd(client: FoundryClient, journal_name: str, name: str):
-    """Create a category; does nothing if one with this name exists.
-
-    Returns the changes and the resulting state (fields as in category list).
-    """
-    return _category_summary(client.category_upsert(journal_name, name))
-
-
-@category.command("delete")
-@_journal_opt
-@click.option("--name", required=True, help="Category name, exact (case-sensitive).")
-@_write_command
-def category_delete_cmd(client: FoundryClient, journal_name: str, name: str):
-    """Delete every category with this name in the journal.
-
-    Its pages stay and list with no category. No confirmation: use
-    --dry-run to see what would go. Fails if none matches.
-    """
-    if not client.category_delete(journal_name, name):
-        raise click.ClickException(f"Not found: {name}")
-
-
-# ── journal page ──────────────────────────────────────────────────────────────
-
-@journal.group()
-def page():
-    """Content pages within a journal."""
-
-
-@page.command("list")
-@_journal_opt
-@_read_command(_page_summary)
-def page_list(client: FoundryClient, journal_name: str):
-    """List pages in a journal.
-
-    Fields: id, name, type, category (name or null), level (1-6), access
-    (players' default: inherit = follows the journal, none, limited,
-    observer, owner), sort. Read one page's content with page show.
-    """
-    return client.page_list(journal_name)
-
-
-@page.command("show")
-@_journal_opt
-@click.option("--title", required=True, help="Page title, exact (case-sensitive).")
-@_read_command(lambda p: _page_summary(p) | {"content": p.get("text", {}).get("content")})
-def page_show_cmd(client: FoundryClient, journal_name: str, title: str):
-    """Print one page: the page list fields plus its HTML content.
-
-    Fails if no page or several pages have this title.
-    """
-    return client.page_show(journal_name, title)
-
-
-@page.command("upsert")
-@_journal_opt
-@click.option("--title", required=True, help="Page title, exact (case-sensitive).")
-@click.option("--category", "category_name", default=None,
-              help="Name of an existing category; moves the page there. "
-                   "Omit to leave the category as is.")
-@click.option("--level", default=1, type=click.IntRange(1, 6), show_default=True,
-              help="Indentation in the page list, 1 = top level. Always set: "
-                   "leaving it out sets 1.")
-@click.option("--public", is_flag=True,
-              help="Players can see the page (observer). Without it the page "
-                   "follows the journal's access (inherit), even if it was public.")
-@click.option("--content", default=None, help="The page's HTML; replaces what is there.")
-@click.option("--before", default=None, metavar="TITLE",
-              help="Place the page before this page of the same category.")
-@click.option("--after", default=None, metavar="TITLE",
-              help="Place the page after this page of the same category.")
-@click.option("--content-file", type=click.Path(exists=True), default=None,
-              help="Path to an HTML file on the machine running foundry; "
-                   "replaces what is there.")
-@_write_command
-def page_upsert_cmd(client: FoundryClient, journal_name: str, title: str,
-                    category_name: str | None, level: int, public: bool,
-                    before: str | None, after: str | None,
-                    content: str | None, content_file: str | None):
-    """Create a text page, or replace an existing page's content and settings.
-
-    \b
-    Give exactly one of --content or --content-file; empty content is refused.
-    --category must exist already (journal category upsert creates it).
-    --before/--after renumber the sort order of all pages in the category.
-    If several pages have this title, the first one is updated.
-    Returns the changes and the resulting state (fields as in page list).
-    """
-    if before and after:
-        raise click.UsageError("Use --before or --after, not both")
-    if (content is None) == (content_file is None):
-        raise click.UsageError("Give exactly one of --content or --content-file")
-    if content_file:
-        content = Path(content_file).read_text()
-    if not content.strip():
-        raise click.UsageError("Content is empty; a page is never blanked by accident")
-
-    return _page_summary(client.page_upsert(journal_name, title, category_name, level,
-                                            public, content, before=before, after=after))
-
-
-@page.command("delete")
-@_journal_opt
-@click.option("--title", required=True, help="Page title, exact (case-sensitive).")
-@_write_command
-def page_delete_cmd(client: FoundryClient, journal_name: str, title: str):
-    """Delete every page with this title in the journal.
-
-    No confirmation: use --dry-run to see what would go. Fails if none matches.
-    """
-    if not client.page_delete(journal_name, title):
-        raise click.ClickException(f"Not found: {title}")
-
-
-@page.command("reorder")
-@_journal_opt
-@click.option("--title", "titles", required=True, multiple=True,
-              help="Page title; repeat in the new order.")
-@_write_command
-def page_reorder_cmd(client: FoundryClient, journal_name: str, titles: tuple[str, ...]):
-    """Set the page sort order.
-
-    \b
-    Example:
-      foundry journal page reorder --journal Lore --title Intro --title Towns
-    Gives the listed pages sort values 100000, 200000, ... in that order.
-    Pages not listed keep their sort value. Fails if a title is not found.
-    """
-    client.page_reorder(journal_name, list(titles))
 
 
 # ── hexmap ────────────────────────────────────────────────────────────────────
@@ -485,3 +250,4 @@ def hexmap_list_cmd(client: FoundryClient, scene_name: str):
 
 cli.add_command(actor.group)
 cli.add_command(compendium.group)
+cli.add_command(journal.group)

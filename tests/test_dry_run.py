@@ -3,9 +3,10 @@
 import json
 
 from click.testing import CliRunner
-
-from foundry_cli.cli import cli
 from test_hexmap import _setup, scene  # noqa: F401  (scene is a fixture)
+
+from foundry_cli import journal as journals
+from foundry_cli.cli import cli
 
 
 def _run(*args: str):
@@ -23,11 +24,11 @@ def test_page_upsert_dry_run_writes_nothing(client, journal):
     out = _upsert(journal, "--dry-run")
     assert out == {"dry_run": True,
                    "changes": [{"action": "create", "kind": "page", "name": "Grimlash"}]}
-    assert client.page_list(journal) == []
+    assert journals.page_list(client, journal) == []
 
 
 def test_page_upsert_returns_changes_and_state(client, journal):
-    client.category_upsert(journal, "NPCs")
+    journals.category_upsert(client, journal, "NPCs")
     out = _upsert(journal, "--category", "NPCs")
     assert out["changes"][0]["action"] == "create"
     state = out["state"]
@@ -43,7 +44,7 @@ def test_page_upsert_returns_changes_and_state(client, journal):
               "fields": {"access": ["inherit", "observer"]}}
     out = _upsert(journal, "--category", "NPCs", "--public", "--dry-run")
     assert out == {"dry_run": True, "changes": [change]}
-    assert client.page_list(journal)[0]["ownership"]["default"] == -1
+    assert journals.page_list(client, journal)[0]["ownership"]["default"] == -1
 
     out = _upsert(journal, "--category", "NPCs", "--public")
     assert out["changes"] == [change]
@@ -51,7 +52,7 @@ def test_page_upsert_returns_changes_and_state(client, journal):
 
 
 def test_long_text_shows_as_a_length(client, journal):
-    client.page_upsert(journal, "Lore", None, 1, False, "<p>short</p>")
+    journals.page_upsert(client, journal, "Lore", None, 1, False, "<p>short</p>")
     long = "<p>" + "x" * 100 + "</p>"
     out = _run("journal", "page", "upsert", "--journal", journal, "--title", "Lore",
                "--content", long, "--dry-run")
@@ -59,8 +60,8 @@ def test_long_text_shows_as_a_length(client, journal):
 
 
 def test_table_format_words_the_changes(client, journal):
-    client.category_upsert(journal, "NPCs")
-    page = client.page_upsert(journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
+    journals.category_upsert(client, journal, "NPCs")
+    page = journals.page_upsert(client, journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
     r = CliRunner().invoke(cli, [
         "journal", "page", "upsert", "--journal", journal, "--title", "Grimlash",
         "--category", "NPCs", "--level", "2", "--content", "<p>orc</p>", "--format", "table"])
@@ -76,15 +77,15 @@ def test_table_format_words_the_changes(client, journal):
 
 
 def test_delete_has_no_prompt_and_a_dry_run(client, journal):
-    client.page_upsert(journal, "Doomed", None, 1, False, "<p>x</p>")
+    journals.page_upsert(client, journal, "Doomed", None, 1, False, "<p>x</p>")
     out = _run("journal", "page", "delete", "--journal", journal, "--title", "Doomed", "--dry-run")
     assert out["changes"][0] | {"id": None} == {
         "action": "delete", "kind": "page", "name": "Doomed", "id": None}
-    assert [p["name"] for p in client.page_list(journal)] == ["Doomed"]
+    assert [p["name"] for p in journals.page_list(client, journal)] == ["Doomed"]
 
     out = _run("journal", "page", "delete", "--journal", journal, "--title", "Doomed")
     assert out["changes"][0]["action"] == "delete"
-    assert client.page_list(journal) == []
+    assert journals.page_list(client, journal) == []
 
 
 def test_hexmap_label_dry_run(client, scene):  # noqa: F811
