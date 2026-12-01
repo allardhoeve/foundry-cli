@@ -2,6 +2,8 @@
 named after Foundry's own document actions. Underneath they keep a cache
 of what was read, record what every write changes, and implement --dry-run."""
 
+from collections.abc import Callable
+
 from foundry_cli.connection import Connection
 
 
@@ -16,6 +18,11 @@ _KIND = {"JournalEntry": "journal", "JournalEntryPage": "page",
          "Scene": "scene", "Folder": "folder"}
 _EMBEDDED = ("pages", "categories", "drawings")
 _COLLAPSE = 5   # more documents than this in one write: one summary line
+
+# How change records name documents that have no name field, such as
+# Drawings. A feature appends a function that returns a name for the
+# documents it recognises and None for the rest.
+NAMERS: list[Callable[[dict], str | None]] = []
 
 
 def _flatten(d: dict, prefix: str = "") -> dict:
@@ -128,12 +135,9 @@ class Documents:
     # "count" plus "first"/"last" names, or for updates the changed "fields" paths.
 
     def _name(self, doc: dict) -> str | None:
-        hm = doc.get("flags", {}).get("world", {}).get("hexmap", {})
         if "name" in doc:
             return doc["name"]
-        if hm:
-            return f"{hm.get('kind')} {hm.get('hex')}"
-        return None
+        return next((n for namer in NAMERS if (n := namer(doc)) is not None), None)
 
     def _field_value(self, path: str, v):
         """A value as an agent wants to read it: access words, names for ids

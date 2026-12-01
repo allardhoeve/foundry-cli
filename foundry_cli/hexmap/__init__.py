@@ -8,11 +8,21 @@ companion module in module/src/hexmap.js relies on the same flags.
 
 import click
 
+from foundry_cli import documents
 from foundry_cli import scene as scenes
 from foundry_cli.commands import Arg, WorkflowGroup, read_command, write_command
 from foundry_cli.documents import Documents
 from foundry_cli.hexmap import hexgrid, textbox
 
+
+
+def _change_name(doc: dict) -> str | None:
+    """Name a hexmap Drawing in change records, e.g. "label 0816"."""
+    hm = doc.get("flags", {}).get("world", {}).get("hexmap", {})
+    return f"{hm.get('kind')} {hm.get('hex')}" if hm else None
+
+
+documents.NAMERS.append(_change_name)
 
 
 def find_scene(docs: Documents, name: str) -> dict:
