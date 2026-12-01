@@ -240,7 +240,7 @@ def list_(docs: Documents, scene_name: str) -> list[dict]:
     scene = find_scene(docs, scene_name)
     labels = drawings(scene, "label")
     return sorted(({"hex": d["flags"]["world"]["hexmap"]["hex"], "text": d.get("text", ""),
-                    "hidden": d.get("hidden", False), "_id": d["_id"]} for d in labels),
+                    "hidden": d.get("hidden", False), "id": d["_id"]} for d in labels),
                   key=lambda l: l["hex"])
 
 
@@ -307,7 +307,7 @@ _HEXMAP_HELP = """\
 
 
 _scene_opt = click.option("--scene", "scene_name", required=True,
-                          help="Scene name, exactly as in Foundry's sidebar.")
+                          help="Scene name, exactly as in Foundry's sidebar, or its id.")
 
 
 @click.group("hexmap", cls=WorkflowGroup, epilog=_HEXMAP_HELP)
@@ -418,7 +418,7 @@ def label_cmd(docs: Documents, hex_id: str, text: str | None, scene_name: str,
         raise click.UsageError("Give TEXT, --public/--hidden, or --pos")
     d = label(docs, scene_name, hex_id, text, public, pos)
     return {"hex": d["_hex"], "text": d.get("text", ""), "hidden": d.get("hidden", False),
-            "_id": d["_id"]}
+            "id": d["_id"]}
 
 
 @group.command("unlabel")
@@ -443,6 +443,6 @@ def unlabel_cmd(docs: Documents, hex_id: str, scene_name: str):
 def list_cmd(docs: Documents, scene_name: str):
     """List the labels on a scene, with who can see them.
 
-    Fields: hex, text, hidden (true = GM only), _id (the Drawing's id).
+    Fields: hex, text, hidden (true = GM only), id (the Drawing's id).
     """
     return list_(docs, scene_name)

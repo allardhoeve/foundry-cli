@@ -2,6 +2,7 @@
 
 import click
 
+from foundry_cli import lookup
 from foundry_cli.commands import read_command
 from foundry_cli.documents import Documents
 from foundry_cli.systems.shadowdark.actor import attack_inputs, attack_table
@@ -15,9 +16,8 @@ def show(docs: Documents, name: str | None = None) -> list[dict]:
     """Attack-relevant inputs per Player actor (Shadowdark). Raw values, no math."""
     actors = list_(docs)
     if name is not None:
-        actors = [a for a in actors if a["name"] == name]
-        if not actors:
-            raise click.ClickException(f"Actor '{name}' not found")
+        actors = [lookup.one(actors, name, "actor",
+                             describe=lambda a: f"type {a.get('type')}, {lookup.modified(a)}")]
     else:
         actors = [a for a in actors if a.get("type") == "Player"]
     return [attack_inputs(a) for a in sorted(actors, key=lambda a: a["name"])]
@@ -45,7 +45,7 @@ def list_cmd(docs: Documents):
 
 @group.command("show")
 @click.option("--name", default=None,
-              help="Actor name, exact. Omit for every actor of type Player.")
+              help="Actor name, exact, or its id. Omit for every actor of type Player.")
 @read_command(layout=attack_table)
 def show_cmd(docs: Documents, name: str | None):
     """Show what feeds a Shadowdark character's attack rolls.

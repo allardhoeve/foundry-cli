@@ -98,8 +98,8 @@ def test_mcp_round_trip_hexmap(client, scene):  # noqa: F811
     assert ok, text
     ok, text, _ = _call("hexmap_list", {"scene": scene})
     assert ok
-    assert json.loads(text)[0] | {"_id": None} == {
-        "hex": "0816", "text": "Wormden Keep", "hidden": False, "_id": None}
+    assert json.loads(text)[0] | {"id": None} == {
+        "hex": "0816", "text": "Wormden Keep", "hidden": False, "id": None}
 
 
 def test_mcp_errors_come_back_as_tool_errors(client):

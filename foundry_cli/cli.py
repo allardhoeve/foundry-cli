@@ -38,6 +38,8 @@ _COMMAND_TREE = """\
   Output is JSON; --format table (or FOUNDRY_FORMAT=table) is for people.
   Every write command takes --dry-run: print what would change, write nothing.
   Upserts change only the options given; the rest stays as it is.
+  A NAME, TITLE or FOLDER may also be the document's id. A name that several
+  documents have fails with their ids; give the id instead.
 """
 
 

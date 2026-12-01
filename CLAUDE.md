@@ -22,6 +22,7 @@ The core, each layer building on the one before:
 
 - `connection.py`: config, login, world check, connect retry, and `send`, the only code that talks to Foundry
 - `documents.py`: `get`, `create`, `update` and `delete`, named after Foundry's document actions. Every read and write goes through these. They keep the cache of documents read so far, record what each write changes, and implement `--dry-run`. Embedded documents (pages, categories, drawings) take `parent`, the uuid of the document that holds them, such as `"Scene.<id>"`.
+- `lookup.py`: `find` / `one`, the only way to pick a document by name or id: name first, then id; several with the name fail with the candidates
 - `render.py`: the json and table renderers
 - `commands.py`: `read_command` / `write_command`, the one CLI seam. They hand each command a `Documents` as its first argument.
 - `cli.py`: the root click group; it registers each feature's group
@@ -75,7 +76,7 @@ foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
                              (see `foundry hexmap --help` for the workflow)
 ```
 
-All upsert operations are idempotent patches — safe to re-run, and they change only the options given; omitted fields stay as they are (`docs/decisions/0001-upsert-semantics.md`). Entities are matched by name. An update that would change nothing is not sent and reports `unchanged`.
+All upsert operations are idempotent patches — safe to re-run, and they change only the options given; omitted fields stay as they are (`docs/decisions/0001-upsert-semantics.md`). Entities are matched by name, or by id when no name matches; a name several documents have fails with their ids and enough detail to tell them apart (`docs/decisions/0002-names-and-ids.md`). Deletes remove exactly one document. An update that would change nothing is not sent and reports `unchanged`.
 
 Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): players inherit -> observer`. Deletes do not ask for confirmation.
 
@@ -99,6 +100,7 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`f
 - Authentication failure → explicit message; do not swallow Socket.io errors
 - Category not found on `page upsert` → error with the exact `category upsert` command to fix it
 - Journal/category/page not found on delete → clear not-found message, exit 1
+- Name shared by several documents → fail with the candidates (id plus distinguishing details); never act on the first match
 
 ## Output: commands return data, renderers decide the look
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import click
 
+from foundry_cli import lookup
 from foundry_cli.commands import read_command, write_command
 from foundry_cli.documents import LEVELS, Documents
 
@@ -15,18 +16,67 @@ JOURNAL_LEVELS = [w for w in PAGE_LEVELS if w != "inherit"]
 _SORT_STEP = 100000
 
 
-def _find_journal(docs: Documents, name: str) -> dict:
-    for j in docs.get("JournalEntry"):
-        if j["name"] == name:
-            return j
-    raise click.ClickException(f"Journal '{name}' not found")
+def _describe_journal(docs: Documents):
+    def describe(j: dict) -> str:
+        folders = {f["_id"]: f["name"] for f in docs.get("Folder", {"type": "JournalEntry"})}
+        folder = f"folder '{folders.get(j.get('folder'), j.get('folder'))}'" \
+            if j.get("folder") else "no folder"
+        return (f"{folder}, {len(j.get('pages', []))} pages, players {_players(j)}, "
+                f"{lookup.modified(j)}")
+    return describe
+
+
+def _find_journal(docs: Documents, name: str) -> dict | None:
+    return lookup.find(list_(docs), name, "journal", describe=_describe_journal(docs))
+
+
+def _journal(docs: Documents, name: str) -> dict:
+    return lookup.one(list_(docs), name, "journal", describe=_describe_journal(docs))
+
+
+def _describe_page(j: dict):
+    cats = {c["_id"]: c["name"] for c in j.get("categories", [])}
+
+    def describe(p: dict) -> str:
+        cat = f"category '{cats[p['category']]}'" if p.get("category") in cats else "no category"
+        return (f"{cat}, level {p.get('title', {}).get('level', 1)}, "
+                f"{lookup.modified(p)}, {lookup.snippet(p.get('text', {}).get('content'))}")
+    return describe
+
+
+def _describe_category(j: dict):
+    def describe(c: dict) -> str:
+        n = sum(p.get("category") == c["_id"] for p in j.get("pages", []))
+        return f"{n} pages, {lookup.modified(c)}"
+    return describe
+
+
+def _in(j: dict) -> str:
+    return f" in journal '{j['name']}'"
+
+
+def _find_page(j: dict, title: str, pages: list | None = None) -> dict | None:
+    pages = j.get("pages", []) if pages is None else pages
+    return lookup.find(pages, title, "page", where=_in(j), describe=_describe_page(j))
+
+
+def _page(j: dict, title: str) -> dict:
+    return lookup.one(j.get("pages", []), title, "page", where=_in(j),
+                      describe=_describe_page(j))
+
+
+def _find_category(j: dict, name: str) -> dict | None:
+    return lookup.find(j.get("categories", []), name, "category", where=_in(j),
+                       describe=_describe_category(j))
 
 
 def _find_or_create_folder(docs: Documents, name: str) -> str:
-    for f in docs.get("Folder", {"type": "JournalEntry"}):
-        if f["name"].lower() == name.lower():
-            return f["_id"]
-    return docs.create("Folder", [{"name": name, "type": "JournalEntry"}])[0]["_id"]
+    """The folder with this name (case-insensitive) or id; created if neither."""
+    folder = lookup.find(docs.get("Folder", {"type": "JournalEntry"}), name, "folder",
+                         same=lambda a, b: a.lower() == b.lower())
+    if folder is None:
+        folder = docs.create("Folder", [{"name": name, "type": "JournalEntry"}])[0]
+    return folder["_id"]
 
 # ── Journal ───────────────────────────────────────────────────────────────
 
@@ -46,42 +96,42 @@ def upsert(docs: Documents, title: str, folder: str | None = None,
     if folder_id is not None:
         data["folder"] = folder_id
 
-    existing = [j for j in list_(docs) if j["name"] == title]
+    existing = _find_journal(docs, title)
     if existing:
-        return docs.update("JournalEntry", [{"_id": existing[0]["_id"], **data}])[0]
+        return docs.update("JournalEntry", [{"_id": existing["_id"], **data}])[0]
     data.setdefault("ownership", {"default": _LEVEL["none"]})
     return docs.create("JournalEntry", [{"name": title, **data}])[0]
 
 
 def delete(docs: Documents, title: str) -> bool:
-    matches = [j for j in list_(docs) if j["name"] == title]
-    if not matches:
+    j = _find_journal(docs, title)
+    if j is None:
         return False
-    docs.delete("JournalEntry", [j["_id"] for j in matches])
+    docs.delete("JournalEntry", [j["_id"]])
     return True
 
 # ── Category ──────────────────────────────────────────────────────────────
 
 
 def category_list(docs: Documents, journal_name: str) -> list:
-    return _find_journal(docs, journal_name).get("categories", [])
+    return _journal(docs, journal_name).get("categories", [])
 
 
 def category_upsert(docs: Documents, journal_name: str, name: str) -> dict:
-    j = _find_journal(docs, journal_name)
-    for cat in j.get("categories", []):
-        if cat["name"] == name:
-            return cat
+    j = _journal(docs, journal_name)
+    cat = _find_category(j, name)
+    if cat is not None:
+        return cat
     return docs.create("JournalEntryCategory", [{"name": name}],
                        parent=f"JournalEntry.{j['_id']}")[0]
 
 
 def category_delete(docs: Documents, journal_name: str, name: str) -> bool:
-    j = _find_journal(docs, journal_name)
-    matches = [c for c in j.get("categories", []) if c["name"] == name]
-    if not matches:
+    j = _journal(docs, journal_name)
+    cat = _find_category(j, name)
+    if cat is None:
         return False
-    docs.delete("JournalEntryCategory", [c["_id"] for c in matches],
+    docs.delete("JournalEntryCategory", [cat["_id"]],
                 parent=f"JournalEntry.{j['_id']}")
     return True
 
@@ -89,7 +139,7 @@ def category_delete(docs: Documents, journal_name: str, name: str) -> bool:
 
 
 def page_list(docs: Documents, journal_name: str) -> list:
-    j = _find_journal(docs, journal_name)
+    j = _journal(docs, journal_name)
     cat_map = {c["_id"]: c["name"] for c in j.get("categories", [])}
     pages = j.get("pages", [])
     for p in pages:
@@ -98,16 +148,10 @@ def page_list(docs: Documents, journal_name: str) -> list:
 
 
 def page_show(docs: Documents, journal_name: str, title: str) -> dict:
-    pages = page_list(docs, journal_name)
-    matches = [p for p in pages if p["name"] == title]
-    if not matches:
-        raise click.ClickException(f"Page '{title}' not found in journal '{journal_name}'")
-    if len(matches) > 1:
-        ids = ", ".join(p["_id"] for p in matches)
-        raise click.ClickException(
-            f"{len(matches)} pages are named '{title}' in '{journal_name}' ({ids}); "
-            "rename one so the name is unique")
-    return matches[0]
+    j = _journal(docs, journal_name)
+    page = _page(j, title)
+    cat_map = {c["_id"]: c["name"] for c in j.get("categories", [])}
+    return page | {"_category_name": cat_map.get(page.get("category"), "")}
 
 
 def page_upsert(docs: Documents, journal_name: str, title: str, *,
@@ -120,22 +164,22 @@ def page_upsert(docs: Documents, journal_name: str, title: str, *,
     no category and the last place in its category. category="" takes the
     page out of its category. A new page needs content.
     """
-    j = _find_journal(docs, journal_name)
+    j = _journal(docs, journal_name)
     parent_uuid = f"JournalEntry.{j['_id']}"
     pages = j.get("pages", [])
-    existing = next((p for p in pages if p["name"] == title), None)
+    existing = _find_page(j, title)
 
     data: dict = {}
     if category == "":
         data["category"] = None
     elif category is not None:
-        matched = [c for c in j.get("categories", []) if c["name"] == category]
-        if not matched:
+        cat = _find_category(j, category)
+        if cat is None:
             cmd = (f'foundry journal category upsert'
                    f' --journal "{journal_name}" --name "{category}"')
             raise click.ClickException(
                 f"Category '{category}' not found. Create it first:\n  {cmd}")
-        data["category"] = matched[0]["_id"]
+        data["category"] = cat["_id"]
     if content is not None:
         data["text"] = {"content": content, "format": 1}
     if level is not None:
@@ -153,16 +197,17 @@ def page_upsert(docs: Documents, journal_name: str, title: str, *,
     category_id = data["category"] if "category" in data else existing.get("category")
 
     # Sort order among the other pages of the page's category.
+    self_id = existing["_id"] if existing else None
     others = sorted((p for p in pages
-                     if p.get("category") == category_id and p["name"] != title),
+                     if p.get("category") == category_id and p["_id"] != self_id),
                     key=lambda p: p.get("sort", 0))
     sort_updates: list[dict] = []
     ref = before or after
     if ref is not None:
-        names = [p["name"] for p in others]
-        if ref not in names:
+        ref_page = _find_page(j, ref, others)
+        if ref_page is None:
             raise click.ClickException(f"Reference page '{ref}' not found in category")
-        n = names.index(ref) + (1 if after else 0)
+        n = others.index(ref_page) + (1 if after else 0)
         ordered = others[:n] + [None] + others[n:]
         for i, p in enumerate(ordered):
             sort_val = (i + 1) * _SORT_STEP
@@ -189,14 +234,14 @@ def page_upsert(docs: Documents, journal_name: str, title: str, *,
 
 
 def page_reorder(docs: Documents, journal_name: str, titles: list[str]) -> int:
-    j = _find_journal(docs, journal_name)
+    j = _journal(docs, journal_name)
     parent_uuid = f"JournalEntry.{j['_id']}"
-    by_name = {p["name"]: p for p in j.get("pages", [])}
-    missing = [t for t in titles if t not in by_name]
+    found = {t: _find_page(j, t) for t in titles}
+    missing = [t for t, p in found.items() if p is None]
     if missing:
         raise click.ClickException(f"Pages not found: {', '.join(missing)}")
     updates = [
-        {"_id": by_name[t]["_id"], "sort": (i + 1) * 100000}
+        {"_id": found[t]["_id"], "sort": (i + 1) * _SORT_STEP}
         for i, t in enumerate(titles)
     ]
     docs.update("JournalEntryPage", updates, parent=parent_uuid)
@@ -204,11 +249,11 @@ def page_reorder(docs: Documents, journal_name: str, titles: list[str]) -> int:
 
 
 def page_delete(docs: Documents, journal_name: str, title: str) -> bool:
-    j = _find_journal(docs, journal_name)
-    matches = [p for p in j.get("pages", []) if p["name"] == title]
-    if not matches:
+    j = _journal(docs, journal_name)
+    p = _find_page(j, title)
+    if p is None:
         return False
-    docs.delete("JournalEntryPage", [p["_id"] for p in matches],
+    docs.delete("JournalEntryPage", [p["_id"]],
                 parent=f"JournalEntry.{j['_id']}")
     return True
 
@@ -241,7 +286,7 @@ def _page_summary(p: dict) -> dict:
 
 
 _journal_opt = click.option("--journal", "journal_name", required=True,
-                            help="Journal name, exact (case-sensitive).")
+                            help="Journal name, exact (case-sensitive), or its id.")
 
 
 def _players_opts(choices: list[str], new: str, meaning: str):
@@ -281,9 +326,10 @@ def list_cmd(docs: Documents):
 
 
 @group.command("upsert")
-@click.option("--title", required=True, help="Journal name, exact (case-sensitive).")
+@click.option("--title", required=True,
+              help="Journal name, exact (case-sensitive), or the id of an existing one.")
 @click.option("--folder", default=None,
-              help="Journal folder name (case-insensitive); created if absent. "
+              help="Journal folder name (case-insensitive) or id; created if absent. "
                    "Omit to leave the folder as is.")
 @_players_opts(JOURNAL_LEVELS, "A new journal gets none.",
                "none (hidden), limited, observer (can read), owner (can edit)")
@@ -294,7 +340,7 @@ def upsert_cmd(docs: Documents, title: str, folder: str | None,
 
     Options left out keep their current value, so a re-run never undoes
     a change made in Foundry. A page's own --players overrides the journal's.
-    If several journals have this name, the first one is updated.
+    Several journals with this name: fails with their ids; give one instead.
     Returns the changes and the resulting state (fields as in journal list).
     """
     return _journal_summary(upsert(docs, title, folder=folder,
@@ -302,12 +348,14 @@ def upsert_cmd(docs: Documents, title: str, folder: str | None,
 
 
 @group.command("delete")
-@click.option("--title", required=True, help="Journal name, exact (case-sensitive).")
+@click.option("--title", required=True,
+              help="Journal name, exact (case-sensitive), or its id.")
 @write_command
 def delete_cmd(docs: Documents, title: str):
-    """Delete every journal with this name, with all their pages.
+    """Delete one journal, with all its pages.
 
-    No confirmation: use --dry-run to see what would go. Fails if none matches.
+    No confirmation: use --dry-run to see what would go. Fails if none
+    matches, or if several have this name (then give the id).
     """
     if not delete(docs, title):
         raise click.ClickException(f"Not found: {title}")
@@ -333,7 +381,8 @@ def category_list_cmd(docs: Documents, journal_name: str):
 
 @category.command("upsert")
 @_journal_opt
-@click.option("--name", required=True, help="Category name, exact (case-sensitive).")
+@click.option("--name", required=True,
+              help="Category name, exact (case-sensitive), or the id of an existing one.")
 @write_command
 def category_upsert_cmd(docs: Documents, journal_name: str, name: str):
     """Create a category; does nothing if one with this name exists.
@@ -345,13 +394,15 @@ def category_upsert_cmd(docs: Documents, journal_name: str, name: str):
 
 @category.command("delete")
 @_journal_opt
-@click.option("--name", required=True, help="Category name, exact (case-sensitive).")
+@click.option("--name", required=True,
+              help="Category name, exact (case-sensitive), or its id.")
 @write_command
 def category_delete_cmd(docs: Documents, journal_name: str, name: str):
-    """Delete every category with this name in the journal.
+    """Delete one category of the journal.
 
     Its pages stay and list with no category. No confirmation: use
-    --dry-run to see what would go. Fails if none matches.
+    --dry-run to see what would go. Fails if none matches, or if several
+    have this name (then give the id).
     """
     if not category_delete(docs, journal_name, name):
         raise click.ClickException(f"Not found: {name}")
@@ -379,25 +430,27 @@ def page_list_cmd(docs: Documents, journal_name: str):
 
 @page.command("show")
 @_journal_opt
-@click.option("--title", required=True, help="Page title, exact (case-sensitive).")
+@click.option("--title", required=True,
+              help="Page title, exact (case-sensitive), or its id.")
 @read_command(lambda p: _page_summary(p) | {"content": p.get("text", {}).get("content")})
 def page_show_cmd(docs: Documents, journal_name: str, title: str):
     """Print one page: the page list fields plus its HTML content.
 
-    Fails if no page or several pages have this title.
+    Fails if no page matches, or if several have this title (then give the id).
     """
     return page_show(docs, journal_name, title)
 
 
 @page.command("upsert")
 @_journal_opt
-@click.option("--title", required=True, help="Page title, exact (case-sensitive).")
+@click.option("--title", required=True,
+              help="Page title, exact (case-sensitive), or the id of an existing page.")
 @click.option("--content", default=None, help="The page's HTML; replaces what is there.")
 @click.option("--content-file", type=click.Path(exists=True), default=None,
               help="Path to an HTML file on the machine running foundry; "
                    "replaces what is there.")
 @click.option("--category", "category_name", default=None,
-              help="Name of an existing category; moves the page there.")
+              help="Name or id of an existing category; moves the page there.")
 @click.option("--no-category", is_flag=True, help="Take the page out of its category.")
 @click.option("--level", default=None, type=click.IntRange(1, 6),
               help="Indentation in the page list, 1 = top level.")
@@ -405,9 +458,9 @@ def page_show_cmd(docs: Documents, journal_name: str, title: str):
                "inherit (follow the journal), none (hidden), limited, "
                "observer (can read), owner (can edit)")
 @click.option("--before", default=None, metavar="TITLE",
-              help="Place the page before this page of its category.")
+              help="Place the page before this page (title or id) of its category.")
 @click.option("--after", default=None, metavar="TITLE",
-              help="Place the page after this page of its category.")
+              help="Place the page after this page (title or id) of its category.")
 @write_command
 def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
                     content: str | None, content_file: str | None,
@@ -424,7 +477,8 @@ def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
     At most one of --content or --content-file; empty content is refused.
     --category must exist already (journal category upsert creates it).
     --before/--after renumber the sort order of all pages in the category.
-    If several pages have this title, the first one is updated.
+    A title, category or page that several have fails with their ids;
+    give the id instead.
     Returns the changes and the resulting state (fields as in page list).
     """
     if before and after:
@@ -449,12 +503,14 @@ def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
 
 @page.command("delete")
 @_journal_opt
-@click.option("--title", required=True, help="Page title, exact (case-sensitive).")
+@click.option("--title", required=True,
+              help="Page title, exact (case-sensitive), or its id.")
 @write_command
 def page_delete_cmd(docs: Documents, journal_name: str, title: str):
-    """Delete every page with this title in the journal.
+    """Delete one page of the journal.
 
-    No confirmation: use --dry-run to see what would go. Fails if none matches.
+    No confirmation: use --dry-run to see what would go. Fails if none
+    matches, or if several have this title (then give the id).
     """
     if not page_delete(docs, journal_name, title):
         raise click.ClickException(f"Not found: {title}")
@@ -463,7 +519,7 @@ def page_delete_cmd(docs: Documents, journal_name: str, title: str):
 @page.command("reorder")
 @_journal_opt
 @click.option("--title", "titles", required=True, multiple=True,
-              help="Page title; repeat in the new order.")
+              help="Page title or id; repeat in the new order.")
 @write_command
 def page_reorder_cmd(docs: Documents, journal_name: str, titles: tuple[str, ...]):
     """Set the page sort order.
@@ -472,6 +528,7 @@ def page_reorder_cmd(docs: Documents, journal_name: str, titles: tuple[str, ...]
     Example:
       foundry journal page reorder --journal Lore --title Intro --title Towns
     Gives the listed pages sort values 100000, 200000, ... in that order.
-    Pages not listed keep their sort value. Fails if a title is not found.
+    Pages not listed keep their sort value. Fails if a title is not found,
+    or if several pages have it (then give the id).
     """
     page_reorder(docs, journal_name, list(titles))

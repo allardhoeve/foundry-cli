@@ -105,7 +105,7 @@ def test_label_lifecycle(client, scene):
 
     hexmap.label(client, scene, "0507", None, True, None)
     assert hexmap.list_(client, scene) == [
-        {"hex": "0507", "text": "Wormden Keep", "hidden": False, "_id": d["_id"]}]
+        {"hex": "0507", "text": "Wormden Keep", "hidden": False, "id": d["_id"]}]
 
     # New text keeps visibility and doesn't create a second label.
     hexmap.label(client, scene, "0507", "Wormden (ruined)", None, None)

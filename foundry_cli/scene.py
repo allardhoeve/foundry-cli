@@ -2,20 +2,24 @@
 
 import click
 
+from foundry_cli import lookup
 from foundry_cli.documents import Documents
 
 
+def _describe(s: dict) -> str:
+    active = "active, " if s.get("active") else ""
+    return f"{active}{s.get('width')}x{s.get('height')} px, {lookup.modified(s)}"
+
+
 def find(docs: Documents, name: str) -> dict:
-    """The one scene with this exact name; fails if there is none or several."""
+    """The scene with this exact name, or this id; fails if none or several
+    have the name."""
     scenes = docs.get("Scene")
-    matches = [s for s in scenes if s["name"] == name]
-    if not matches:
+    scene = lookup.find(scenes, name, "scene", describe=_describe)
+    if scene is None:
         names = ", ".join(sorted(s["name"] for s in scenes)) or "(none)"
         raise click.ClickException(f"Scene '{name}' not found. Scenes: {names}")
-    if len(matches) > 1:
-        raise click.ClickException(
-            f"{len(matches)} scenes are named '{name}'; rename one so the name is unique")
-    return matches[0]
+    return scene
 
 
 def uuid(scene: dict) -> str:

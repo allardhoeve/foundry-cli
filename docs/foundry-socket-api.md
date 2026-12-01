@@ -291,8 +291,20 @@ Delete documents by ID.
 
 **Response:**
 ```json
-{ "result": [] }
+{ "result": ["<deleted-id>", ...] }
 ```
+
+A write with side effects is answered with one result per document type it
+changed instead. Deleting a folder moves its contents out of it:
+
+```json
+{ "results": [
+  { "type": "JournalEntry", "action": "update", "sideEffect": true,  "result": [{ "_id": "...", "folder": null }] },
+  { "type": "Folder",       "action": "delete", "sideEffect": false, "result": ["<folder-id>"] }
+] }
+```
+
+`Documents` takes the result that is not a side effect.
 
 ---
 

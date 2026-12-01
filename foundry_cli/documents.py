@@ -103,7 +103,8 @@ class Documents:
             if action == "delete":
                 return op["ids"]
             return [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]
-        r = self.connection.send({"type": doc_type, "action": action, "operation": op})
+        r = _own_result(self.connection.send(
+            {"type": doc_type, "action": action, "operation": op}), doc_type, action)
         if action != "update":
             return r["result"]
         # Foundry returns only the diff; report the whole resulting document.
@@ -183,3 +184,13 @@ class Documents:
             return [self._record(action, kind, self._known.get(u["_id"], {"_id": u["_id"]}), u)
                     for u in docs]
         return [self._record(action, kind, d) for d in docs]
+
+
+def _own_result(reply: dict, doc_type: str, action: str) -> dict:
+    """The reply to the write itself. A write with side effects (deleting a
+    folder moves its contents out) is answered with {"results": [...]}, one
+    per document type changed; the side effects are marked sideEffect."""
+    if "results" not in reply:
+        return reply
+    return next(r for r in reply["results"]
+                if r["type"] == doc_type and r["action"] == action and not r.get("sideEffect"))

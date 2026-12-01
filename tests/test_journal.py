@@ -58,3 +58,13 @@ def test_delete(client):
 
 def test_delete_not_found(client):
     assert journals.delete(client, "_pytest_nonexistent_xyz") is False
+
+
+def test_deleting_a_folder_that_holds_a_journal(client, journal):
+    # Foundry moves the journal out as a side effect and answers with
+    # {"results": [...]}, one per document type it changed.
+    [f] = client.create("Folder", [{"name": f"{journal}_folder", "type": "JournalEntry"}])
+    journals.upsert(client, journal, folder=f["_id"])
+    assert client.delete("Folder", [f["_id"]]) == [f["_id"]]
+    [j] = [e for e in journals.list_(client) if e["name"] == journal]
+    assert j.get("folder") is None
