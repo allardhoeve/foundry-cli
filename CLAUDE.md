@@ -2,6 +2,10 @@
 
 CLI for managing Foundry VTT world content via Socket.io. Targets Foundry v14.
 
+## Principles
+
+This tool is agent-first: compact output, no guessing on ambiguous names, idempotent patch-style upserts, private by default, one Click definition behind both the CLI and the MCP server. The full list and the reasoning are in `docs/scope.md`; read it before changing command behaviour.
+
 ## Running
 
 ```

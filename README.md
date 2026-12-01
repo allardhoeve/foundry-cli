@@ -15,12 +15,11 @@ The primary use case is AI-assisted world-building: an LLM writes lore entries v
 ```
 git clone --recurse-submodules <repo>
 cd foundry-cli
-cp .env.example .env   # fill in credentials
 ```
 
 The Shadowdark system is a git submodule under `third_party/`; the hex-map label styles measure text with its fonts.
 
-`.env` keys:
+Create a `.env` file in the repository root with these keys:
 
 | Key | Description |
 |-----|-------------|

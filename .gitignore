@@ -4,3 +4,4 @@ __pycache__/
 .env
 output/
 moodbooks/
+.DS_Store
