@@ -32,18 +32,20 @@ def test_every_cli_command_is_a_tool():
 
 def test_parameters_map_back_to_cli():
     label = SPECS["hexmap_label"]
-    assert label.argv({"hex": "816", "text": "Wormden Keep", "scene": "Landel"}) == (
-        ["hexmap", "label", "816", "Wormden Keep", "--scene", "Landel"], None)
-    assert label.argv({"hex": "816", "scene": "Landel", "public": True})[0][-1] == "--public"
-    assert label.argv({"hex": "816", "scene": "Landel", "public": False})[0][-1] == "--hidden"
+    assert label.argv({"hex": "816", "text": "Wormden Keep", "scene": "Landel"}) == [
+        "hexmap", "label", "816", "Wormden Keep", "--scene", "Landel"]
+    assert label.argv({"hex": "816", "scene": "Landel", "public": True})[-1] == "--public"
+    assert label.argv({"hex": "816", "scene": "Landel", "public": False})[-1] == "--hidden"
 
 
-def test_forced_flags_and_stdin():
-    assert SPECS["hexmap_list"].argv({"scene": "X"})[0][-1] == "--json"
-    assert SPECS["journal_delete"].argv({"title": "X"})[0] == ["journal", "delete", "--title", "X"]
+def test_forced_flags_and_repeated_options():
+    assert SPECS["hexmap_list"].argv({"scene": "X"})[-1] == "--json"
+    assert SPECS["journal_delete"].argv({"title": "X"}) == ["journal", "delete", "--title", "X"]
     assert SPECS["journal_delete"].input_schema()["properties"]["dry_run"]["type"] == "boolean"
-    args, stdin = SPECS["journal_page_reorder"].argv({"journal": "J", "titles": "A\nB"})
-    assert stdin == "A\nB" and "titles" not in " ".join(args)
+    reorder = SPECS["journal_page_reorder"]
+    assert reorder.argv({"journal": "J", "title": ["A", "B"]}) == [
+        "journal", "page", "reorder", "--journal", "J", "--title", "A", "--title", "B"]
+    assert reorder.input_schema()["properties"]["title"]["type"] == "array"
 
 
 def test_schemas_are_typed():

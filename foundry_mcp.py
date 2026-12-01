@@ -11,8 +11,7 @@ in that group points there. Calling a tool runs the command in a subprocess.
 Generic handling:
   --json          always passed when the command has it; the result is JSON.
   --flag/--other  boolean switches with no default become an optional boolean.
-  stdin           commands with a `stdin_param` attribute get that parameter,
-                  and its value is piped to the command.
+  --opt (multiple) repeatable options become an array parameter.
 
 Run with:
     uv run python foundry_mcp.py
@@ -80,20 +79,16 @@ class ToolSpec:
     description: str
     params: list[_Param] = field(default_factory=list)
     forced: list[str] = field(default_factory=list)   # flags always passed
-    stdin: tuple[str, str] | None = None
     json_output: bool = False
 
     def input_schema(self) -> dict:
         props = {p.name: p.schema for p in self.params}
         required = [p.name for p in self.params if p.required]
-        if self.stdin:
-            props[self.stdin[0]] = {"type": "string", "description": self.stdin[1]}
-            required.append(self.stdin[0])
         return {"type": "object", "properties": props, "required": required,
                 "additionalProperties": False}
 
-    def argv(self, arguments: dict) -> tuple[list[str], str | None]:
-        """CLI arguments and stdin text for a tool call."""
+    def argv(self, arguments: dict) -> list[str]:
+        """CLI arguments for a tool call."""
         args = list(self.path)
         for p in self.params:
             value = arguments.get(p.name)
@@ -107,11 +102,12 @@ class ToolSpec:
             elif cp.is_flag:
                 if value:
                     args.append(_long(cp.opts))
+            elif cp.multiple:
+                for v in value:
+                    args += [_long(cp.opts), str(v)]
             else:
                 args += [_long(cp.opts), str(value)]
-        args += self.forced
-        stdin = arguments.get(self.stdin[0]) if self.stdin else None
-        return args, stdin
+        return args + self.forced
 
 
 def _long(opts: list[str]) -> str:
@@ -142,6 +138,8 @@ def _schema(p: click.Parameter) -> dict:
         schema = {"type": "number"}
     else:
         schema = {"type": "string"}
+    if getattr(p, "multiple", False):
+        schema = {"type": "array", "items": schema, "minItems": 1}
     help_text = getattr(p, "help", None)
     if isinstance(p, click.Option) and p.is_flag and p.secondary_opts:
         help_text = (f"true = {_long(p.opts)}, false = {_long(p.secondary_opts)}, "
@@ -179,7 +177,6 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
             spec.params.append(_Param(
                 name=_param_name(p), param=p, schema=_schema(p),
                 required=bool(p.required) and not tri_state))
-        spec.stdin = getattr(cmd.callback, "stdin_param", None) or getattr(cmd, "stdin_param", None)
         parts = [_clean_help(cmd.help)] + [
             f"Workflow: see 'foundry {w} workflow' in the server instructions."
             for w in workflows]
@@ -192,9 +189,8 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
 
 def run_tool(spec: ToolSpec, arguments: dict) -> tuple[bool, str]:
     """Run the CLI command for a tool call. Returns (ok, output)."""
-    args, stdin = spec.argv(arguments)
-    proc = subprocess.run([sys.executable, str(CLI_PATH), *args],
-                          input=stdin or "", capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(CLI_PATH), *spec.argv(arguments)],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
     out = proc.stdout.strip()
     if proc.returncode != 0:
         return False, "\n".join(x for x in (out, proc.stderr.strip()) if x)

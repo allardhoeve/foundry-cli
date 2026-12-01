@@ -75,19 +75,19 @@ foundry journal category delete --journal NAME --name NAME
 
 ```
 foundry journal page list    --journal NAME [--json | --full]
+foundry journal page show    --journal NAME --title NAME [--full]
 foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME] [--level 1-6]
                              [--before TITLE | --after TITLE]
                              [--public]
-                             [--content HTML | --content-file PATH | stdin]
-foundry journal page reorder --journal NAME   # titles from stdin, one per line
+                             (--content HTML | --content-file PATH)
+foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 ```
 
 **Content input** — exactly one of:
 - `--content '<p>HTML</p>'` — inline string
 - `--content-file path/to/page.html` — read from file
-- stdin — pipe HTML directly: `cat page.html | foundry journal page upsert ...`
 
 **Positioning** — `--before TITLE` / `--after TITLE` insert the page relative to an existing page within the same category. All pages in the category are reindexed with clean sort values.
 
@@ -173,7 +173,7 @@ Register in an MCP client config:
 }
 ```
 
-List commands always return compact JSON (set `full` for the raw documents), and every write tool takes `dry_run`. `journal_page_reorder` takes the titles as a `titles` parameter, one per line.
+List commands always return compact JSON (set `full` for the raw documents), and every write tool takes `dry_run`. `journal_page_reorder` takes the titles as a `title` array, in the new order.
 
 ## Testing
 

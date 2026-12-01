@@ -46,12 +46,13 @@ foundry journal category upsert --journal NAME --name NAME
 foundry journal category delete --journal NAME --name NAME
 
 foundry journal page list    --journal NAME [--json | --full]
+foundry journal page show    --journal NAME --title NAME [--full]
 foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME] [--level 1-6]
                              [--before TITLE | --after TITLE]
                              [--public]
-                             [--content HTML | --content-file PATH | stdin]
-foundry journal page reorder --journal NAME  (titles from stdin, one per line)
+                             (--content HTML | --content-file PATH)
+foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 
 foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
@@ -64,7 +65,7 @@ Every write command takes `--dry-run`: it prints what would change (`would updat
 
 ## MCP server
 
-`foundry_mcp.py` is generated from the CLI: every click command is a tool (`foundry hexmap label` → `hexmap_label`), its help text is the tool description, and a call runs the command in a subprocess. Never hand-write MCP tools; add or change the CLI command. A command that reads its input from stdin declares it with a `stdin_param` attribute. `tests/test_mcp.py` fails if a command has no tool.
+`foundry_mcp.py` is generated from the CLI: every click command is a tool (`foundry hexmap label` → `hexmap_label`), its help text is the tool description, and a call runs the command in a subprocess. Never hand-write MCP tools; add or change the CLI command. Commands take all input as arguments and options, never stdin; a repeatable option becomes an array parameter. `tests/test_mcp.py` fails if a command has no tool.
 
 ## Hex maps and the companion module
 

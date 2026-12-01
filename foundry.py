@@ -13,7 +13,6 @@ import json
 import os
 import random
 import re
-import sys
 import threading
 import time
 from pathlib import Path
@@ -557,6 +556,18 @@ class FoundryClient:
             p["_category_name"] = cat_map.get(p.get("category"), "")
         return pages
 
+    def page_show(self, journal_name: str, title: str) -> dict:
+        pages = self.page_list(journal_name)
+        matches = [p for p in pages if p["name"] == title]
+        if not matches:
+            raise click.ClickException(f"Page '{title}' not found in journal '{journal_name}'")
+        if len(matches) > 1:
+            ids = ", ".join(p["_id"] for p in matches)
+            raise click.ClickException(
+                f"{len(matches)} pages are named '{title}' in '{journal_name}' ({ids}); "
+                "rename one so the name is unique")
+        return matches[0]
+
     def page_upsert(self, journal_name: str, title: str, category_name: str | None,
                     level: int, public: bool, content: str,
                     index: int | None = None,
@@ -976,8 +987,9 @@ _COMMAND_TREE = """\
   journal page upsert  --journal NAME  --title NAME
                        [--category NAME]  [--level 1-6]  [--public]
                        [--before TITLE | --after TITLE]
-                       [--content HTML | --content-file PATH | stdin]
-  journal page reorder --journal NAME  (titles from stdin, one per line)
+                       (--content HTML | --content-file PATH)
+  journal page show    --journal NAME  --title NAME  [--full]
+  journal page reorder --journal NAME  --title NAME [--title NAME ...]
   journal page delete  --journal NAME  --title NAME
 
   hexmap init      --scene NAME  --size COLSxROWS  [--shifted even|odd]
@@ -1285,6 +1297,24 @@ def page_list(journal_name: str, as_json: bool, full: bool):
         client.disconnect()
 
 
+@page.command("show")
+@click.option("--journal", "journal_name", required=True)
+@click.option("--title", required=True, help="Exact page name")
+@_full_opt
+def page_show_cmd(journal_name: str, title: str, full: bool):
+    """Print one page as JSON: the page list --json fields plus its HTML content.
+
+    --full prints the raw Foundry document instead.
+    """
+    client = _make_client()
+    try:
+        p = client.page_show(journal_name, title)
+    finally:
+        client.disconnect()
+    doc = p if full else _page_summary(p) | {"content": p.get("text", {}).get("content")}
+    click.echo(json.dumps(doc, indent=2, ensure_ascii=False))
+
+
 @page.command("upsert")
 @click.option("--journal", "journal_name", required=True)
 @click.option("--title", required=True, help="Page name")
@@ -1307,22 +1337,19 @@ def page_upsert_cmd(client: FoundryClient, journal_name: str, title: str,
     """Create or update a journal page.
 
     \b
-    HTML content is read from --content, --content-file, or stdin.
+    HTML content comes from --content or --content-file (exactly one).
     --category must name an existing category (use category upsert first).
     --before/--after reindex all pages in the category around the target.
     Prints each change, then the resulting state (fields as in page list --json).
     """
     if before and after:
         raise click.UsageError("Use --before or --after, not both")
+    if (content is None) == (content_file is None):
+        raise click.UsageError("Give exactly one of --content or --content-file")
     if content_file:
         content = Path(content_file).read_text()
-    elif content is None:
-        # Empty stdin counts as no content: never blank a page by accident
-        # (the MCP server runs this command with an empty stdin).
-        content = "" if sys.stdin.isatty() else sys.stdin.read()
-        if not content.strip():
-            raise click.UsageError(
-                "Provide --content, --content-file, or pipe HTML to stdin")
+    if not content.strip():
+        raise click.UsageError("Content is empty; a page is never blanked by accident")
 
     return _page_summary(client.page_upsert(journal_name, title, category_name, level,
                                             public, content, before=before, after=after))
@@ -1340,25 +1367,19 @@ def page_delete_cmd(client: FoundryClient, journal_name: str, title: str):
 
 @page.command("reorder")
 @click.option("--journal", "journal_name", required=True)
+@click.option("--title", "titles", required=True, multiple=True,
+              help="Page title; repeat in the new order.")
 @_write_command
-def page_reorder_cmd(client: FoundryClient, journal_name: str):
-    """Set page sort order from stdin (one title per line).
+def page_reorder_cmd(client: FoundryClient, journal_name: str, titles: tuple[str, ...]):
+    """Set the page sort order.
 
     \b
+    Example:
+      foundry journal page reorder --journal Lore --title Intro --title Towns
     Assigns sort values 100000, 200000, ... to the listed pages in order.
     Pages not listed are left untouched. Resolves any sort conflicts.
     """
-    if sys.stdin.isatty():
-        raise click.UsageError("Pipe page titles (one per line) to stdin")
-    titles = [line.strip() for line in sys.stdin if line.strip()]
-    if not titles:
-        raise click.UsageError("No titles provided")
-    client.page_reorder(journal_name, titles)
-
-
-# Commands that read their main input from stdin tell the MCP server how to
-# expose it: (parameter name, description).
-page_reorder_cmd.stdin_param = ("titles", "Page titles in the new order, one per line.")
+    client.page_reorder(journal_name, list(titles))
 
 
 # ── hexmap ────────────────────────────────────────────────────────────────────

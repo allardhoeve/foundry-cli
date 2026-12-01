@@ -93,3 +93,46 @@ def test_list_json_is_a_compact_summary(client, journal):
     r = runner.invoke(foundry.cli, ["journal", "list", "--json"])
     entry = next(j for j in json.loads(r.output) if j["name"] == journal)
     assert (entry["access"], entry["pages"], entry["categories"]) == ("none", 1, 1)
+
+
+def test_show_prints_one_page_with_content(client, journal):
+    import json
+    from click.testing import CliRunner
+    import foundry
+
+    client.page_upsert(journal, "Grimlash", None, 1, False, "<p>orc</p>")
+    client.page_upsert(journal, "Other", None, 1, False, "<p>x</p>")
+    r = CliRunner().invoke(foundry.cli, ["journal", "page", "show", "--journal", journal,
+                                         "--title", "Grimlash"])
+    assert r.exit_code == 0, r.output
+    page = json.loads(r.output)
+    assert (page["name"], page["content"], page["access"]) == ("Grimlash", "<p>orc</p>", "inherit")
+
+    r = CliRunner().invoke(foundry.cli, ["journal", "page", "show", "--journal", journal,
+                                         "--title", "Nobody"])
+    assert r.exit_code == 1 and "not found" in r.output
+
+
+def test_reorder_takes_repeated_titles(client, journal):
+    from click.testing import CliRunner
+    import foundry
+
+    for t in ("A", "B", "C"):
+        client.page_upsert(journal, t, None, 1, False, f"<p>{t}</p>")
+    r = CliRunner().invoke(foundry.cli, ["journal", "page", "reorder", "--journal", journal,
+                                         "--title", "C", "--title", "A", "--title", "B"])
+    assert r.exit_code == 0, r.output
+    order = [p["name"] for p in sorted(client.page_list(journal), key=lambda p: p["sort"])]
+    assert order == ["C", "A", "B"]
+
+
+def test_upsert_needs_exactly_one_content_source(tmp_path):
+    from click.testing import CliRunner
+    import foundry
+
+    base = ["journal", "page", "upsert", "--journal", "J", "--title", "T"]
+    f = tmp_path / "p.html"
+    f.write_text("<p>x</p>")
+    for extra in ([], ["--content", "<p>x</p>", "--content-file", str(f)], ["--content", "  "]):
+        r = CliRunner().invoke(foundry.cli, base + extra, input="<p>piped</p>")
+        assert r.exit_code == 2, r.output
