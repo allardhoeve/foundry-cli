@@ -41,7 +41,7 @@ def test_parameters_map_back_to_cli():
 def test_human_only_options_and_repeated_options():
     assert SPECS["hexmap_list"].argv({"scene": "X"}) == ["hexmap", "list", "--scene", "X"]
     for spec in SPECS.values():
-        assert "table" not in spec.input_schema()["properties"], spec.name
+        assert "format" not in spec.input_schema()["properties"], spec.name
     assert SPECS["journal_delete"].argv({"title": "X"}) == ["journal", "delete", "--title", "X"]
     assert SPECS["journal_delete"].input_schema()["properties"]["dry_run"]["type"] == "boolean"
     reorder = SPECS["journal_page_reorder"]

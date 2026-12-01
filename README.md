@@ -36,7 +36,7 @@ Create a `.env` file in the repository root with these keys:
 uv run python foundry.py [COMMAND] --help
 ```
 
-Read commands print JSON, built for agents. Add `--table` for aligned columns, or `--full` for the raw Foundry documents.
+Output is JSON, built for agents. Add `--format table` for aligned columns and readable sentences, or set `FOUNDRY_FORMAT=table` in your shell to make that your default. `--full` gives the raw Foundry documents.
 
 ### Actors
 
@@ -99,7 +99,7 @@ foundry journal page delete  --journal NAME --title NAME
 
 All upsert operations are **idempotent** — matched by name, safe to re-run. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the list output format. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"access": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): access inherit -> observer`. Deletes do not ask for confirmation.
 
 ### Example workflow
 

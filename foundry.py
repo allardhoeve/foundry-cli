@@ -273,23 +273,22 @@ class FoundryClient:
             self._connected = False
 
     def _emit(self, payload: dict) -> dict:
-        """Send one modifyDocument request. Writes are described in
-        self.changes first; updates that change nothing are not sent, and
-        with dry_run no write is sent."""
+        """Send one modifyDocument request. Writes are recorded in
+        self.changes first (see _record); updates that change nothing are not
+        sent, and with dry_run no write is sent."""
         action = payload.get("action")
         if action not in ("create", "update", "delete"):
             return self._send(payload)
         op = payload["operation"]
+        kind = _KIND.get(payload["type"], payload["type"])
         if action == "update":
             given = op["updates"]
             op["updates"] = [u for u in given if self._changed_paths(u) != []]
             if not op["updates"]:
                 if len(given) == 1:
-                    kind = _KIND.get(payload["type"], payload["type"])
-                    doc = self._known[given[0]["_id"]]
-                    self.changes.append(f"unchanged {kind} {self._name(doc)} ({doc['_id']})")
+                    self.changes.append(self._record("unchanged", kind, self._known[given[0]["_id"]]))
                 return {"result": [self._known[u["_id"]] for u in given]}
-        self.changes += self._describe(payload["type"], action, op)
+        self.changes += self._records(kind, action, op)
         if self.dry_run:
             if action == "create":
                 return {"result": [d | {"_id": "(new)"} for d in op["data"]]}
@@ -320,45 +319,47 @@ class FoundryClient:
         return [k for k, v in _flatten({k: v for k, v in update.items() if k != "_id"}).items()
                 if _lookup(before, k) != v]
 
-    def _name(self, doc: dict) -> str:
+    # A change record is data, not a sentence; renderers word it:
+    #   {"action": "update", "kind": "page", "id": "...", "name": "Grimlash",
+    #    "fields": {"access": ["inherit", "observer"], "text.content": [{"chars": 14}, {"chars": 69}]}}
+    # More than _COLLAPSE documents in one write become one record with
+    # "count" plus "first"/"last" names, or for updates the changed "fields" paths.
+
+    def _name(self, doc: dict) -> str | None:
         hm = doc.get("flags", {}).get("world", {}).get("hexmap", {})
         if "name" in doc:
-            return f'"{doc["name"]}"'
+            return doc["name"]
         if hm:
             return f"{hm.get('kind')} {hm.get('hex')}"
-        return doc.get("_id", "?")
+        return None
 
-    def _value(self, path: str, v) -> str:
+    def _field_value(self, path: str, v):
+        """A value as an agent wants to read it: access words, names for ids
+        of documents read before, and a length instead of long text."""
         if v is _MISSING:
-            return "unset"
+            return None
         if path == "ownership.default":
-            return _ACCESS.get(v, str(v))
+            return _ACCESS.get(v, v)
         if isinstance(v, str) and v in self._known and "name" in self._known[v]:
-            return f'"{self._known[v]["name"]}"'
-        text = json.dumps(v, ensure_ascii=False)
-        return text if len(text) <= 40 else text[:37] + "..."
+            return self._known[v]["name"]
+        if isinstance(v, str) and len(v) > 40:
+            return {"chars": len(v)}
+        return v
 
-    def _diff(self, update: dict) -> str:
-        before = self._known.get(update["_id"])
-        if before is None:
-            return "(not read before; fields: " + ", ".join(
-                k for k in _flatten(update) if k != "_id") + ")"
-        parts = []
-        for path in self._changed_paths(update):
-            old, new = _lookup(before, path), _lookup(update, path)
-            label = "access" if path == "ownership.default" else path
-            if any(isinstance(x, str) and len(x) > 40 for x in (old, new)):
-                n_old = len(old) if isinstance(old, str) else 0
-                parts.append(f"{label} changed ({n_old} -> {len(new)} chars)")
-            else:
-                parts.append(f"{label} {self._value(path, old)} -> {self._value(path, new)}")
-        return ", ".join(parts)
+    def _record(self, action: str, kind: str, doc: dict, update: dict | None = None) -> dict:
+        rec = {"action": action, "kind": kind, "id": doc.get("_id"), "name": self._name(doc)}
+        if update is not None:
+            paths = self._changed_paths(update)
+            if paths is None:   # never read: list what is sent, without old values
+                paths = [k for k in _flatten(update) if k != "_id"]
+            rec["fields"] = {
+                ("access" if path == "ownership.default" else path):
+                    [self._field_value(path, _lookup(doc, path)),
+                     self._field_value(path, _lookup(update, path))]
+                for path in paths}
+        return {k: v for k, v in rec.items() if v is not None}
 
-    def _describe(self, doc_type: str, action: str, op: dict) -> list[str]:
-        kind = _KIND.get(doc_type, doc_type)
-        verb = ("would " + action) if self.dry_run else {"create": "created",
-                                                         "update": "updated",
-                                                         "delete": "deleted"}[action]
+    def _records(self, kind: str, action: str, op: dict) -> list[dict]:
         if action == "create":
             docs = op["data"]
         elif action == "delete":
@@ -366,21 +367,16 @@ class FoundryClient:
         else:
             docs = op["updates"]
         if len(docs) > _COLLAPSE:
+            rec = {"action": action, "kind": kind, "count": len(docs)}
             if action == "update":
-                paths = sorted({p for u in docs for p in (self._changed_paths(u) or [])})
-                return [f"{verb} {len(docs)} {kind}s: {', '.join(paths)}"]
-            names = [self._name(d) for d in docs]
-            return [f"{verb} {len(docs)} {kind}s: {names[0]} ... {names[-1]}"]
-        lines = []
-        for d in docs:
-            if action == "create":
-                lines.append(f"{verb} {kind} {self._name(d)}")
-            elif action == "delete":
-                lines.append(f"{verb} {kind} {self._name(d)} ({d['_id']})")
+                rec["fields"] = sorted({p for u in docs for p in (self._changed_paths(u) or [])})
             else:
-                name = self._name(self._known.get(d["_id"], d))
-                lines.append(f"{verb} {kind} {name} ({d['_id']}): {self._diff(d)}")
-        return lines
+                rec |= {"first": self._name(docs[0]), "last": self._name(docs[-1])}
+            return [rec]
+        if action == "update":
+            return [self._record(action, kind, self._known.get(u["_id"], {"_id": u["_id"]}), u)
+                    for u in docs]
+        return [self._record(action, kind, d) for d in docs]
 
     def _send(self, payload: dict) -> dict:
         if not self._connected:
@@ -936,37 +932,149 @@ class FoundryClient:
 
 # ── CLI ─────────────────────────────────────────────────────────────────────────
 
-def _make_client() -> FoundryClient:
-    client = FoundryClient(_load_config())
-    client.connect()
-    return client
+# ── Output ────────────────────────────────────────────────────────────────────
+# Commands return data; a renderer decides how it looks (as in Django REST
+# framework). json is for agents and the default; table is for people. Set
+# FOUNDRY_FORMAT=table in your shell to make it your default.
+
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+
+
+def _columns(rows: list[dict]) -> list[str]:
+    """Aligned columns, one per key of the rows."""
+    if not rows:
+        return ["(none)"]
+    keys = list(rows[0])
+    cells = [[k.upper() for k in keys]] + [[_cell(r.get(k)) for k in keys] for r in rows]
+    widths = [max(len(c[i]) for c in cells) for i in range(len(keys))]
+    return ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in cells]
+
+
+def _short(v) -> str:
+    text = "unset" if v is None else json.dumps(v, ensure_ascii=False)
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
+def _change_lines(result: dict) -> list[str]:
+    """A write's result as sentences: 'updated page "X" (id): access inherit -> observer'."""
+    dry = result["dry_run"]
+    past = {"create": "created", "update": "updated", "delete": "deleted"}
+    lines = []
+    for c in result["changes"]:
+        a = c["action"]
+        verb = a if a == "unchanged" else f"would {a}" if dry else past[a]
+        if "count" in c:
+            what = ", ".join(c["fields"]) if "fields" in c else f"{c['first']} ... {c['last']}"
+            lines.append(f"{verb} {c['count']} {c['kind']}s: {what}")
+            continue
+        line = f"{verb} {c['kind']}"
+        if "name" in c:
+            line += f' "{c["name"]}"'
+        if "id" in c:
+            line += f" ({c['id']})"
+        parts = []
+        for field, (old, new) in c.get("fields", {}).items():
+            if isinstance(old, dict) or isinstance(new, dict):     # long text: {"chars": n}
+                parts.append(f"{field} changed ({(old or {}).get('chars', 0)} -> "
+                             f"{(new or {}).get('chars', 0)} chars)")
+            else:
+                parts.append(f"{field} {_short(old)} -> {_short(new)}")
+        lines.append(line + (": " + ", ".join(parts) if parts else ""))
+    lines = lines or ["would change nothing" if dry else "no changes"]
+    if "state" in result:
+        lines += _columns([result["state"]])
+    if "note" in result:
+        lines.append(result["note"])
+    return lines
+
+
+def _render_json(data, layout=None) -> str:
+    return json.dumps(data, indent=2, ensure_ascii=False)
+
+
+def _render_table(data, layout=None) -> str:
+    if layout:
+        lines = layout(data)
+    elif isinstance(data, dict) and "changes" in data:
+        lines = _change_lines(data)
+    elif isinstance(data, list):
+        lines = _columns(data)
+    else:                                   # one document: field per line
+        lines = [f"{k}: {_cell(v)}" for k, v in data.items()]
+    return "\n".join(lines)
+
+
+_RENDERERS = {"json": _render_json, "table": _render_table}
+
+_full_opt = click.option("--full", is_flag=True,
+                         help="Print the raw Foundry documents instead of the summary (large).")
+
+
+def _rendered(f, layout=None):
+    """Add --format and render what f returns. layout(data) -> lines replaces
+    the table renderer's default look for this command."""
+    @functools.wraps(f)
+    def wrapper(*args, fmt: str, **kwargs):
+        click.echo(_RENDERERS[fmt](f(*args, **kwargs), layout))
+
+    return click.option(
+        "--format", "fmt", type=click.Choice(list(_RENDERERS)),
+        default=lambda: os.getenv("FOUNDRY_FORMAT", "json"),
+        show_default="json, or $FOUNDRY_FORMAT",
+        help="json for agents, table for people.")(wrapper)
+
+
+def _with_client(f, dry_run: bool, args, kwargs):
+    client = FoundryClient(_load_config())   # connects on first use
+    client.dry_run = dry_run
+    try:
+        return client, f(client, *args, **kwargs)
+    finally:
+        client.disconnect()
+
+
+def _read_command(summary=None, layout=None):
+    """Decorator for commands that read; put it right above the def.
+
+    The command gets a client as its first argument and returns documents
+    (a list, or one). The output is summary(doc) per document, or with
+    --full (offered when there is a summary) the raw documents.
+    """
+    def deco(f):
+        @functools.wraps(f)
+        def wrapper(*args, full: bool = False, **kwargs):
+            _, docs = _with_client(f, False, args, kwargs)
+            if full or summary is None:
+                return docs
+            return [summary(d) for d in docs] if isinstance(docs, list) else summary(docs)
+
+        command = _rendered(wrapper, layout)
+        return _full_opt(command) if summary is not None else command
+    return deco
 
 
 def _write_command(f):
-    """Decorator for commands that write to Foundry; put it right above the def.
+    """Decorator for commands that write; put it right above the def.
 
     Adds --dry-run and calls the command with a client as its first argument.
-    Afterwards it prints each change the client made, or would have made on a
-    dry run. On a real run it then prints what the command returned: a dict
-    as a `state {...}` line, a str as it is. Commands never look at --dry-run:
-    the client sends no writes on a dry run.
+    The output is {"dry_run", "changes": [change records], "state": what the
+    command returned if a dict, "note": if a str}; state and note only on a
+    real run. Commands never look at --dry-run: the client sends no writes
+    on a dry run.
     """
     @functools.wraps(f)
     def wrapper(*args, dry_run: bool, **kwargs):
-        client = FoundryClient(_load_config())   # connects on first use
-        client.dry_run = dry_run
-        try:
-            result = f(client, *args, **kwargs)
-        finally:
-            client.disconnect()
-        for line in client.changes or ["no changes"]:
-            click.echo(line)
-        if result is not None and not dry_run:
-            click.echo(f"state {json.dumps(result, ensure_ascii=False)}"
-                       if isinstance(result, dict) else result)
+        client, result = _with_client(f, dry_run, args, kwargs)
+        out = {"dry_run": dry_run, "changes": client.changes}
+        if not dry_run and result:
+            out["state" if isinstance(result, dict) else "note"] = result
+        return out
 
     return click.option("--dry-run", is_flag=True,
-                        help="Print what would change and write nothing.")(wrapper)
+                        help="Show what would change and write nothing.")(_rendered(wrapper))
 
 
 _COMMAND_TREE = """\
@@ -999,7 +1107,7 @@ _COMMAND_TREE = """\
   hexmap unlabel   HEX  --scene NAME
   hexmap list      --scene NAME
 
-  Reads print JSON; --table prints aligned columns for people instead.
+  Output is JSON; --format table (or FOUNDRY_FORMAT=table) is for people.
   Every write command takes --dry-run: print what would change, write nothing.
 """
 
@@ -1034,51 +1142,6 @@ def _page_summary(p: dict) -> dict:
             "category": p.get("_category_name") or None,
             "level": p.get("title", {}).get("level"), "access": _access(p),
             "sort": p.get("sort")}
-
-
-_full_opt = click.option("--full", is_flag=True,
-                         help="Print the raw Foundry documents instead of the summary (large).")
-
-
-def _columns(rows: list[dict]) -> list[str]:
-    """Aligned columns, one per key of the rows, for people reading a terminal."""
-    if not rows:
-        return ["(none)"]
-    def cell(v):
-        return "" if v is None else v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-    keys = list(rows[0])
-    cells = [[k.upper() for k in keys]] + [[cell(r.get(k)) for k in keys] for r in rows]
-    widths = [max(len(c[i]) for c in cells) for i in range(len(keys))]
-    return ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in cells]
-
-
-def _read_command(summary=None, table=_columns):
-    """Decorator for commands that print a list of documents; right above the def.
-
-    The command gets a client as its first argument and returns the documents.
-    Output is a JSON array of summary(doc) per document, with --full (when
-    there is a summary) the raw documents instead. --table prints the
-    summaries for people: aligned columns, or table(rows) when given.
-    """
-    def deco(f):
-        @functools.wraps(f)
-        def wrapper(*args, as_table: bool, full: bool = False, **kwargs):
-            client = FoundryClient(_load_config())   # connects on first use
-            try:
-                docs = f(client, *args, **kwargs)
-            finally:
-                client.disconnect()
-            rows = docs if summary is None else [summary(d) for d in docs]
-            if as_table:
-                for line in table(rows):
-                    click.echo(line)
-            else:
-                click.echo(json.dumps(docs if full else rows, indent=2, ensure_ascii=False))
-
-        wrapper = click.option("--table", "as_table", is_flag=True,
-                               help="Aligned columns for people instead of JSON.")(wrapper)
-        return _full_opt(wrapper) if summary is not None else wrapper
-    return deco
 
 
 class _VerbatimEpilog(click.Group):
@@ -1137,7 +1200,7 @@ def _attack_table(rows: list[dict]) -> list[str]:
 
 @actor.command("show")
 @click.option("--name", default=None, help="Actor name (default: all Player actors)")
-@_read_command(table=_attack_table)
+@_read_command(layout=_attack_table)
 def actor_show(client: FoundryClient, name: str | None):
     """Show attack-relevant inputs: abilities, weapons, and effects.
 
@@ -1154,17 +1217,14 @@ def compendium():
 
 @compendium.command("get")
 @click.argument("uuid")
-def compendium_get(uuid: str):
-    """Print one raw compendium document as JSON.
+@_read_command()
+def compendium_get(client: FoundryClient, uuid: str):
+    """Print one raw compendium document.
 
     UUID is a compendium link as it appears in actor data, e.g.
     Compendium.shadowdark.properties.Item.jq0m0lGb7QOCSJXL
     """
-    client = _make_client()
-    try:
-        click.echo(json.dumps(client.compendium_get(uuid), indent=2))
-    finally:
-        client.disconnect()
+    return client.compendium_get(uuid)
 
 
 @cli.group()
@@ -1193,7 +1253,7 @@ def journal_list(client: FoundryClient):
 def journal_upsert_cmd(client: FoundryClient, title: str, folder: str | None, public: bool):
     """Create or update a journal entry.
 
-    Prints each change, then the resulting state (fields as in journal list).
+    Returns the changes and the resulting state (fields as in journal list).
     """
     return _journal_summary(client.journal_upsert(title, folder=folder, public=public))
 
@@ -1232,7 +1292,7 @@ def category_list(client: FoundryClient, journal_name: str):
 def category_upsert_cmd(client: FoundryClient, journal_name: str, name: str):
     """Create a category (idempotent).
 
-    Prints each change, then the resulting state (fields as in category list).
+    Returns the changes and the resulting state (fields as in category list).
     """
     return _category_summary(client.category_upsert(journal_name, name))
 
@@ -1270,19 +1330,10 @@ def page_list(client: FoundryClient, journal_name: str):
 @page.command("show")
 @click.option("--journal", "journal_name", required=True)
 @click.option("--title", required=True, help="Exact page name")
-@_full_opt
-def page_show_cmd(journal_name: str, title: str, full: bool):
-    """Print one page as JSON: the page list fields plus its HTML content.
-
-    --full prints the raw Foundry document instead.
-    """
-    client = _make_client()
-    try:
-        p = client.page_show(journal_name, title)
-    finally:
-        client.disconnect()
-    doc = p if full else _page_summary(p) | {"content": p.get("text", {}).get("content")}
-    click.echo(json.dumps(doc, indent=2, ensure_ascii=False))
+@_read_command(lambda p: _page_summary(p) | {"content": p.get("text", {}).get("content")})
+def page_show_cmd(client: FoundryClient, journal_name: str, title: str):
+    """Print one page: the page list fields plus its HTML content."""
+    return client.page_show(journal_name, title)
 
 
 @page.command("upsert")
@@ -1310,7 +1361,7 @@ def page_upsert_cmd(client: FoundryClient, journal_name: str, title: str,
     HTML content comes from --content or --content-file (exactly one).
     --category must name an existing category (use category upsert first).
     --before/--after reindex all pages in the category around the target.
-    Prints each change, then the resulting state (fields as in page list).
+    Returns the changes and the resulting state (fields as in page list).
     """
     if before and after:
         raise click.UsageError("Use --before or --after, not both")
@@ -1516,7 +1567,7 @@ def hexmap_label_cmd(client: FoundryClient, hex_id: str, text: str | None, scene
       foundry hexmap label 0816 --public --scene Landel         (reveal)
       foundry hexmap label 1015 "Wormden" --scene Landel        (another hex)
     Changing the text keeps the label's position and visibility.
-    Prints each change, then the label's state (fields as in hexmap list).
+    Returns the changes and the label's state (fields as in hexmap list).
     """
     if text is None and public is None and pos is None:
         raise click.UsageError("Give TEXT, --public/--hidden, or --pos")

@@ -9,7 +9,7 @@ workflow (its epilog) goes into the server instructions once, and each tool
 in that group points there. Calling a tool runs the command in a subprocess.
 
 Generic handling:
-  --table         for people; not offered as a tool parameter.
+  --format        for people; tools always run with json (FOUNDRY_FORMAT=json).
   JSON output     returned without indentation.
   --flag/--other  boolean switches with no default become an optional boolean.
   --opt (multiple) repeatable options become an array parameter.
@@ -23,6 +23,7 @@ Or register in an MCP client config:
 
 import inspect
 import json
+import os
 import re
 import subprocess
 import sys
@@ -44,7 +45,12 @@ Tools for a Foundry VTT world: journals, actors, compendiums, and labels on
 hex-map scenes. Each tool runs the matching `foundry` CLI command, so help
 texts show CLI syntax: `--scene Landel` is the `scene` parameter, and
 `foundry hexmap label 0816 "Wormden Keep"` is hexmap_label(hex="0816",
-text="Wormden Keep")."""
+text="Wormden Keep").
+
+Every write tool takes dry_run and returns {"dry_run", "changes", "state"}.
+Each change is {"action": create|update|delete|unchanged, "kind", "id",
+"name", "fields": {"field": [old, new]}}; long text shows as {"chars": n}.
+"state" is the document afterwards, in the same fields as the list tools."""
 
 
 def build_instructions(group: click.Group = foundry.cli) -> str:
@@ -62,7 +68,7 @@ def build_instructions(group: click.Group = foundry.cli) -> str:
     walk(group, [])
     return "\n\n".join(parts)
 
-_HUMAN_ONLY = {"as_table"}   # click parameter names agents never need
+_HUMAN_ONLY = {"fmt"}   # click parameter names agents never need
 
 
 @dataclass
@@ -187,7 +193,8 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
 def run_tool(spec: ToolSpec, arguments: dict) -> tuple[bool, str]:
     """Run the CLI command for a tool call. Returns (ok, output)."""
     proc = subprocess.run([sys.executable, str(CLI_PATH), *spec.argv(arguments)],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          env=os.environ | {"FOUNDRY_FORMAT": "json"})
     out = proc.stdout.strip()
     if proc.returncode != 0:
         return False, "\n".join(x for x in (out, proc.stderr.strip()) if x)

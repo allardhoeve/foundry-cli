@@ -61,7 +61,7 @@ foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
 
 All upsert operations are idempotent — safe to re-run. Entities are matched by name. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the list output format. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"access": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): access inherit -> observer`. Deletes do not ask for confirmation.
 
 ## MCP server
 
@@ -84,9 +84,9 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`h
 - Category not found on `page upsert` → error with the exact `category upsert` command to fix it
 - Journal/category/page not found on delete → clear not-found message, exit 1
 
-## Read output
+## Output: commands return data, renderers decide the look
 
-Reads print JSON for agents: a compact summary per document (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`). `--full` prints the raw Foundry documents (page HTML included); `page show` prints one page with its HTML. `--table` prints aligned columns for people and is not offered to MCP tools. Read commands use `@_read_command`, write commands `@_write_command`; neither kind handles output or `--dry-run` itself.
+Commands never print. A read command (`@_read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`), or the raw documents with `--full`. A write command (`@_write_command`) returns its resulting state; the decorator adds the change records the client collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). The client records changes as data; wording them is the table renderer's job.
 
 ## Conventions (not enforced by the tool)
 

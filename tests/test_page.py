@@ -145,7 +145,7 @@ def test_table_is_for_people(client, journal):
     client.category_upsert(journal, "NPCs")
     client.page_upsert(journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
     r = CliRunner().invoke(foundry.cli, ["journal", "page", "list", "--journal", journal,
-                                         "--table"])
+                                         "--format", "table"])
     assert r.exit_code == 0, r.output
     header, row = r.output.splitlines()
     assert header.split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "ACCESS", "SORT"]
