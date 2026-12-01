@@ -326,7 +326,7 @@ These are queried and modified directly (no `parentUuid`). All share a common ba
 | `_id` | string | Server-assigned UUID. |
 | `name` | string | Display name. |
 | `flags` | object | Module-specific metadata. Keyed by module/system id. |
-| `ownership` | object | Permission map. See Ownership and Permissions section. |
+| `ownership` | object | Permission map. See `foundry-model.md`. |
 | `folder` | string \| null | ID of containing Folder, or null. |
 | `sort` | number | Sort order within folder or sidebar. |
 
@@ -585,7 +585,7 @@ A packaged adventure module document.
 
 ### Embedded Documents
 
-Embedded documents require a `parentUuid` in the operation. They do not have a `folder` or `ownership` field (they inherit from the parent), though some (like JournalEntryPage) have their own `ownership` override.
+Embedded documents require a `parentUuid` in the operation. They do not have a `folder` field. Most have no `ownership` either; JournalEntryPage has one, `INHERIT` by default (see `foundry-model.md`).
 
 See [parentUuid Format](#parentuuid-format) for how to construct the value.
 
@@ -1033,27 +1033,9 @@ The combat tracker re-renders sorted by `initiative` descending. The current tur
 
 ## Ownership and Permissions
 
-The `ownership` field is present on all top-level documents and on JournalEntryPage.
-
-```json
-{
-  "default": 0,
-  "userId1": 3,
-  "userId2": 2
-}
-```
-
-### Permission Level Values
-
-| Value | Constant | Meaning |
-|-------|----------|---------|
-| `-1` | `INHERIT` | Inherit from parent document. Used on embedded docs. |
-| `0` | `NONE` | No access (private). |
-| `1` | `LIMITED` | Limited view (system-dependent; e.g. see actor name but not sheet). |
-| `2` | `OBSERVER` | Can view. |
-| `3` | `OWNER` | Full control. |
-
-The `"default"` key sets the baseline for all users not listed individually.
+The `ownership` field (`{"default": level, "<userId>": level}`), which documents
+have it, the levels and how players' visibility follows from them: see
+`foundry-model.md`.
 
 ---
 

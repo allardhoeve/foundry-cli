@@ -18,4 +18,6 @@ foundry-cli helps maintain a Foundry VTT campaign next to the notes in Notion an
 ## Related
 
 - Live Foundry is read-only for agents: see `CLAUDE.md`.
-- Foundry facts (socket protocol, ownership levels): `foundry-socket-api.md`.
+- Foundry facts (documents, ownership, what players see): `foundry-model.md`.
+- The socket protocol: `foundry-socket-api.md`.
+- Decisions and why: `decisions/`.
