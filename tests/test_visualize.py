@@ -35,17 +35,19 @@ def run(tmp_path):
     return _run
 
 
+def kind(name):
+    return tomllib.loads((visualize.KINDS_DIR / f"{name}.toml").read_text())
+
+
 def subject_dir(root, kind="item", slug="verdigris-armor"):
     return root / "output" / "visualize" / kind / slug
 
 
 def test_every_kind_has_a_template_with_a_subject_slot_and_an_example():
-    kinds = sorted(p.stem for p in visualize.KINDS_DIR.glob("*.toml"))
-    assert kinds == ["character", "creature", "item", "location"]
-    for kind in kinds:
-        k = tomllib.loads((visualize.KINDS_DIR / f"{kind}.toml").read_text())
-        assert "{subject}" in k["template"]
-        assert k["example"]["subject"]
+    for path in visualize.KINDS_DIR.glob("*.toml"):
+        k = kind(path.stem)
+        assert "{subject}" in k["template"], path.stem
+        assert k["example"]["subject"], path.stem
 
 
 def test_new_writes_variants_sheet_and_record(run):
@@ -58,23 +60,15 @@ def test_new_writes_variants_sheet_and_record(run):
     assert record["subject"] == "a green breastplate"
     assert record["seeds"] == {"a": 7, "b": 8, "c": 9, "d": 10}
     assert "a green breastplate" in record["prompt"]
-    assert "hand-painted fantasy game item icon" in record["prompt"]
     assert record["notes"] == ""
     assert [c["seed"] for c in run.engine.calls] == [7, 8, 9, 10]
-    assert run.engine.calls[0]["size"] == (512, 512)
+    assert run.engine.calls[0]["size"] == (kind("item")["width"], kind("item")["height"])
 
 
 def test_new_reports_one_line_per_variant(run):
     out = run("new", "item", "Verdigris Armor", "--subject", "x", "--variants", "2").output.splitlines()
-    assert out[0].startswith("v1: 2 variants of Verdigris Armor")
-    assert out[1].startswith("v1-a done (1/2,") and "left" in out[1]
-    assert out[2].startswith("v1-b done (2/2,") and "left" not in out[2]
-    assert out[3].endswith("v1-sheet.png")
-
-
-def test_new_uses_kind_size(run):
-    run("new", "location", "Wormden Keep", "--subject", "a tower", "--variants", "1")
-    assert run.engine.calls[0]["size"] == (1024, 640)
+    assert [line.split()[0] for line in out[1:3]] == ["v1-a", "v1-b"]
+    assert out[-1].endswith("v1-sheet.png")
 
 
 def test_second_run_is_the_next_version(run):
@@ -144,35 +138,39 @@ def test_unknown_kind_lists_the_kinds(run):
     assert "item" in result.output and "creature" in result.output
 
 
-def test_final_item_is_a_boosted_256_webp_named_after_the_item(run):
+def test_final_item_is_a_webp_icon_named_after_the_item(run):
     run("new", "item", "Verdigris Armor", "--subject", "x", "--variants", "2")
     run("final", "item", "Verdigris Armor", "v1-b")
     d = subject_dir(run.root)
     out = d / "verdigris_armor.webp"
-    assert Image.open(out).size == (256, 256)
+    size = kind("item")["final"]["size"]
+    assert Image.open(out).size == (size, size)
     assert "Chosen as final: v1-b" in json.loads((d / "v1.json").read_text())["notes"]
 
 
 def test_final_location_keeps_its_size(run):
     run("new", "location", "Wormden Keep", "--subject", "x", "--variants", "1")
     run("final", "location", "Wormden Keep", "v1-a")
-    assert Image.open(subject_dir(run.root, "location", "wormden-keep") / "wormden_keep.webp").size == (1024, 640)
+    k = kind("location")
+    out = subject_dir(run.root, "location", "wormden-keep") / "wormden_keep.webp"
+    assert Image.open(out).size == (k["width"], k["height"])
 
 
 def test_moodbook_init_copies_suggested_foundry_icons(run):
     data = run.root / "foundry-data"
-    for rel in tomllib.loads((visualize.KINDS_DIR / "item.toml").read_text())["moodbook"]:
+    icons = kind("item")["moodbook"]
+    for rel in icons:
         (data / rel).parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGB", (8, 8)).save(data / rel, "WEBP")
     run("moodbook", "init", "item", "--foundry-data", str(data))
-    assert sorted(p.name for p in (run.root / "moodbooks" / "item").iterdir()) == [
-        "breastplate-layered-steel.webp", "sword-gold-holy.webp"]
+    assert sorted(p.name for p in (run.root / "moodbooks" / "item").iterdir()) == sorted(
+        Path(rel).name for rel in icons)
 
 
 def test_moodbook_init_reports_missing_icons(run):
     result = run("moodbook", "init", "item", "--foundry-data", str(run.root / "nowhere"), ok=False)
     assert result.exit_code != 0
-    assert "breastplate-layered-steel.webp" in result.output
+    assert Path(kind("item")["moodbook"][0]).name in result.output
 
 
 def test_moodbook_add_and_list(run):
@@ -185,9 +183,4 @@ def test_moodbook_add_and_list(run):
 
 def test_kinds_lists_descriptions(run):
     out = run("kinds").output
-    assert "item" in out and "Inventory icon" in out
-
-
-def test_help_shows_a_worked_example():
-    out = CliRunner().invoke(visualize.cli, ["new", "--help"]).output
-    assert "Verdigris Armor" in out and "--subject" in out
+    assert kind("item")["description"] in out

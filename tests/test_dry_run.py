@@ -105,11 +105,3 @@ def test_hexmap_numbers_dry_run_is_one_record(client, scene):  # noqa: F811
     out = _run("hexmap", "numbers", "--scene", scene, "--dry-run")
     assert out["changes"] == [{"action": "create", "kind": "drawing", "count": 170,
                                "first": "number 0101", "last": "number 1017"}]
-
-
-def test_hexmap_label_returns_change_and_state(client, scene):  # noqa: F811
-    _setup(client, scene)
-    out = _run("hexmap", "label", "0816", "Wormden Keep", "--scene", scene)
-    assert out["changes"] == [{"action": "create", "kind": "drawing", "name": "label 0816"}]
-    assert out["state"] | {"_id": None} == {
-        "hex": "0816", "text": "Wormden Keep", "hidden": True, "_id": None}

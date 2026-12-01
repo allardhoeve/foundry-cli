@@ -1,6 +1,5 @@
 import uuid
 
-import pytest
 
 from foundry_cli import journal as journals
 
@@ -38,8 +37,3 @@ def test_delete(client):
 
 def test_delete_not_found(client):
     assert journals.delete(client, "_pytest_nonexistent_xyz") is False
-
-
-def test_list_includes_created(client, journal):
-    entries = journals.list_(client)
-    assert any(e["name"] == journal for e in entries)

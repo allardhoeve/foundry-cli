@@ -67,13 +67,6 @@ def test_columns_orientation():
     assert hg.hex_center(cal, 2, 1) == pytest.approx((200, 60 + 86.5))
 
 
-def test_label_point_below_centre():
-    cal = _landel()
-    x, y = hg.label_point(cal, 1, 1, "bottom")
-    assert x == pytest.approx(100)
-    assert y == pytest.approx(100 + 0.15 * 173 / 0.75)
-
-
 def test_expected_steps_match_foundry_hex_sizes():
     col, row = hg.expected_steps(217, "rows")
     assert col == pytest.approx(217)

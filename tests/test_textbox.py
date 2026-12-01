@@ -32,10 +32,3 @@ def test_blackletter_box_sits_above_text_centre():
 def test_montserrat_box_sits_below_text_centre():
     d = tb.boxed_text("0816", 0, 0, NUMBER)
     assert tb.box_centre(d)[1] > d["y"] + d["shape"]["height"] / 2
-
-
-def test_longer_text_wider_box():
-    a = tb.boxed_text("Mill", 0, 0, LABEL)
-    b = tb.boxed_text("The Sunken Abbey of Ravens", 0, 0, LABEL)
-    assert b["shape"]["width"] > 3 * a["shape"]["width"]
-

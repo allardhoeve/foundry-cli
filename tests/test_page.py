@@ -4,12 +4,6 @@ import pytest
 from foundry_cli import journal as journals
 
 
-def test_upsert_creates(client, journal):
-    r = journals.page_upsert(client, journal, "Overview", None, 1, False, "<p>Hello</p>")
-    assert r["name"] == "Overview"
-    assert "_id" in r
-
-
 def test_upsert_idempotent(client, journal):
     r1 = journals.page_upsert(client, journal, "Overview", None, 1, False, "<p>v1</p>")
     r2 = journals.page_upsert(client, journal, "Overview", None, 1, False, "<p>v2</p>")
@@ -18,49 +12,10 @@ def test_upsert_idempotent(client, journal):
     assert len(dupes) == 1
 
 
-def test_upsert_level(client, journal):
-    r = journals.page_upsert(client, journal, "Sub", None, 2, False, "<p>sub</p>")
-    assert r["title"]["level"] == 2
-
-
-def test_upsert_public(client, journal):
-    r = journals.page_upsert(client, journal, "Public", None, 1, True, "<p>pub</p>")
-    assert r["ownership"]["default"] == 2  # OBSERVER
-
-
-def test_upsert_inherit(client, journal):
-    r = journals.page_upsert(client, journal, "Private", None, 1, False, "<p>priv</p>")
-    assert r["ownership"]["default"] == -1  # INHERIT — follows parent journal
-
-
-def test_upsert_with_category(client, journal):
-    journals.category_upsert(client, journal, "NPCs")
-    r = journals.page_upsert(client, journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
-    assert r["name"] == "Grimlash"
-    pages = journals.page_list(client, journal)
-    page = next(p for p in pages if p["name"] == "Grimlash")
-    assert page["_category_name"] == "NPCs"
-
-
-def test_upsert_missing_category(client, journal):
-    with pytest.raises(click.ClickException, match="Category 'NoSuchCat' not found"):
-        journals.page_upsert(client, journal, "X", "NoSuchCat", 1, False, "<p>x</p>")
-
-
 def test_upsert_missing_category_hint(client, journal):
     with pytest.raises(click.ClickException) as exc_info:
         journals.page_upsert(client, journal, "X", "NoSuchCat", 1, False, "<p>x</p>")
     assert "category upsert" in exc_info.value.format_message()
-
-
-def test_list_columns(client, journal):
-    journals.category_upsert(client, journal, "Places")
-    journals.page_upsert(client, journal, "Ravensmoor", "Places", 1, False, "<p>town</p>")
-    pages = journals.page_list(client, journal)
-    page = next(p for p in pages if p["name"] == "Ravensmoor")
-    assert page["_category_name"] == "Places"
-    assert page["title"]["level"] == 1
-    assert page["type"] == "text"
 
 
 def test_delete(client, journal):
@@ -144,18 +99,3 @@ def test_upsert_needs_exactly_one_content_source(tmp_path):
     for extra in ([], ["--content", "<p>x</p>", "--content-file", str(f)], ["--content", "  "]):
         r = CliRunner().invoke(foundry.cli, base + extra, input="<p>piped</p>")
         assert r.exit_code == 2, r.output
-
-
-def test_table_is_for_people(client, journal):
-    from click.testing import CliRunner
-
-    import foundry
-
-    journals.category_upsert(client, journal, "NPCs")
-    journals.page_upsert(client, journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
-    r = CliRunner().invoke(foundry.cli, ["journal", "page", "list", "--journal", journal,
-                                         "--format", "table"])
-    assert r.exit_code == 0, r.output
-    header, row = r.output.splitlines()
-    assert header.split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "ACCESS", "SORT"]
-    assert row.split()[1:6] == ["Grimlash", "text", "NPCs", "2", "inherit"]

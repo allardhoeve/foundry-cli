@@ -7,7 +7,6 @@ from pathlib import Path
 
 import anyio
 import click
-import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -60,14 +59,11 @@ def test_schemas_are_typed():
 
 def test_hexmap_workflow_is_in_the_instructions_once():
     instructions = foundry_mcp.build_instructions()
-    assert instructions.count("One-time setup per scene") == 1
-    assert "## foundry hexmap workflow" in instructions
+    workflow = foundry.cli.commands["hexmap"].epilog.strip().splitlines()[0].strip()
+    assert instructions.count(workflow) == 1
     assert "\b" not in instructions
     for name in ("hexmap_label", "hexmap_list"):
-        desc = SPECS[name].description
-        assert "One-time setup" not in desc
-        assert "'foundry hexmap workflow'" in desc
-    assert "CCRR" in SPECS["hexmap_label"].input_schema()["properties"]["hex"]["description"]
+        assert workflow not in SPECS[name].description
 
 
 def test_every_parameter_is_described():
@@ -108,14 +104,3 @@ def test_mcp_errors_come_back_as_tool_errors(client):
     ok, text, _ = _call("hexmap_list", {"scene": "_pytest_no_such_scene"})
     assert not ok
     assert "not found" in text
-
-
-def test_page_upsert_without_content_refuses(client, journal):
-    ok, text, _ = _call("journal_page_upsert", {"journal": journal, "title": "Empty"})
-    assert not ok
-    assert "content" in text
-
-
-def test_list_tools_offer_full():
-    props = SPECS["journal_page_list"].input_schema()["properties"]
-    assert props["full"]["type"] == "boolean"

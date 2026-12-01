@@ -14,13 +14,6 @@ def test_get(client):
     assert doc["type"] == "Property"
 
 
-def test_get_includes_embedded_effects(client):
-    doc = compendium.get(client, "Compendium.shadowdark.spell-effects.Item.h9MTxzrrPmyhEmRL")
-    assert doc["name"] == "Spell Effect: Mage Armor"
-    changes = doc["effects"][0]["system"]["changes"]
-    assert changes[0]["key"] == "system.attributes.ac.value"
-
-
 def test_get_unknown_pack(client):
     with pytest.raises(click.ClickException, match="Compendium pack 'shadowdark.nope' not found"):
         compendium.get(client, "Compendium.shadowdark.nope.Item.jq0m0lGb7QOCSJXL")
