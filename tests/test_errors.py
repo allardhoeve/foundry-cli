@@ -5,8 +5,8 @@ import pytest
 from conftest import make_cfg
 
 from foundry_cli import journal as journals
-from foundry_cli.client import FoundryClient
 from foundry_cli.connection import Connection
+from foundry_cli.documents import Documents
 
 
 def test_wrong_world(client):
@@ -71,7 +71,7 @@ def test_both_connections_retry(client, monkeypatch):
     # Call 1: user lookup fails, call 2 succeeds; call 3: the session
     # connection (a reused Client) fails, call 4 succeeds.
     calls, sleeps = _flaky_connect(monkeypatch, fail_on={1, 3})
-    fc = FoundryClient(make_cfg())
+    fc = Documents(Connection(make_cfg()))
     fc.connection.connect()
     assert isinstance(fc.get("Scene"), list)
     fc.connection.disconnect()

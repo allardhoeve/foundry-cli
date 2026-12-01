@@ -13,7 +13,8 @@ load_dotenv(Path(__file__).parent / ".env.test", override=True)
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from foundry_cli import journal as journals  # noqa: E402
-from foundry_cli.client import FoundryClient  # noqa: E402
+from foundry_cli.connection import Connection  # noqa: E402
+from foundry_cli.documents import Documents  # noqa: E402
 
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "compose.yml"
 
@@ -54,7 +55,7 @@ def client():
     )
     cfg = make_cfg()
     _wait_for_world(cfg["url"], cfg["world"])
-    fc = FoundryClient(cfg)
+    fc = Documents(Connection(cfg))
     fc.connection.connect()
     yield fc
     fc.connection.disconnect()

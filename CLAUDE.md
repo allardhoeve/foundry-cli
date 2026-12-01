@@ -16,20 +16,23 @@ Credentials are loaded from `.env` (see `.env` for required keys). The active wo
 
 ## Code layout
 
-`foundry.py` is only the entry script; the code is in `foundry_cli/`. Each layer below builds on the one before it:
+`foundry.py` is only the entry script; the code is in `foundry_cli/`. It has a small core, and one module per feature on top of it.
+
+The core, each layer building on the one before:
 
 - `connection.py`: config, login, world check, connect retry, and `send`, the only code that talks to Foundry
 - `documents.py`: `get`, `create`, `update` and `delete`, named after Foundry's document actions. Every read and write goes through these. They keep the cache of documents read so far, record what each write changes, and implement `--dry-run`. Embedded documents (pages, categories, drawings) take `parent`, the uuid of the document that holds them, such as `"Scene.<id>"`.
-- `client.py`: `FoundryClient`, every feature's operations
 - `render.py`: the json and table renderers
-- `commands.py`: `_read_command` / `_write_command`, the one CLI seam
-- `cli.py`: the click command tree
+- `commands.py`: `_read_command` / `_write_command`, the one CLI seam. They hand each command a `Documents` as its first argument.
+- `cli.py`: the root click group; it registers each feature's group
 
-Issue #11 describes where this is heading: features move out of `client.py` and `cli.py` into one module each.
+The features are `actor.py`, `compendium.py`, `journal.py` and `hexmap/`. Each holds its operations as plain functions taking a `Documents` (`journal.page_upsert(docs, ...)`), its summaries, and its click `group` with the commands, which only forward to the operations. Features import the core, never the other way round. Game-system knowledge lives apart from Foundry knowledge, in `systems/` (`systems/shadowdark/actor.py`).
+
+A leading underscore means internal to its module, nothing else. Anything another module or a test imports gets a plain name.
 
 ## Live Foundry is read-only for agents
 
-`.env` points at the user's live game. Never write to it: no `upsert`, `delete` or `reorder` commands, no `hexmap` commands other than `list`, no write MCP tools (`*_upsert`, `*_delete`, `journal_page_reorder`, and every `hexmap_*` tool except `hexmap_list`), and no create/update/delete through `FoundryClient` internals. This also applies to "just testing" a change or fixing data you found broken. Report what needs changing and let the user do it.
+`.env` points at the user's live game. Never write to it: no `upsert`, `delete` or `reorder` commands, no `hexmap` commands other than `list`, no write MCP tools (`*_upsert`, `*_delete`, `journal_page_reorder`, and every `hexmap_*` tool except `hexmap_list`), and no `create`, `update` or `delete` through `Documents`. This also applies to "just testing" a change or fixing data you found broken. Report what needs changing and let the user do it.
 
 Reads (`list`, `show`, `get`) against live are fine. Anything that writes runs against the Docker test instance (`tests/.env.test`, via `uv run pytest`).
 

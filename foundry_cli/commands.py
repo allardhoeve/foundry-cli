@@ -1,4 +1,4 @@
-"""The CLI seam: decorators that give a command its client, --format,
+"""The CLI seam: decorators that give a command its Documents, --format,
 --full and --dry-run, and the click classes the MCP server reads."""
 
 import functools
@@ -6,8 +6,8 @@ import os
 
 import click
 
-from foundry_cli.client import FoundryClient
-from foundry_cli.connection import _load_config
+from foundry_cli.connection import Connection, _load_config
+from foundry_cli.documents import Documents
 from foundry_cli.render import _RENDERERS
 
 
@@ -29,29 +29,29 @@ def _rendered(f, layout=None):
         help="json for agents, table for people.")(wrapper)
 
 
-def _with_client(f, dry_run: bool, args, kwargs):
-    client = FoundryClient(_load_config())   # connects on first use
-    client.dry_run = dry_run
+def _with_documents(f, dry_run: bool, args, kwargs):
+    docs = Documents(Connection(_load_config()))   # connects on first use
+    docs.dry_run = dry_run
     try:
-        return client, f(client, *args, **kwargs)
+        return docs, f(docs, *args, **kwargs)
     finally:
-        client.connection.disconnect()
+        docs.connection.disconnect()
 
 
 def _read_command(summary=None, layout=None):
     """Decorator for commands that read; put it right above the def.
 
-    The command gets a client as its first argument and returns documents
+    The command gets the Documents as its first argument and returns documents
     (a list, or one). The output is summary(doc) per document, or with
     --full (offered when there is a summary) the raw documents.
     """
     def deco(f):
         @functools.wraps(f)
         def wrapper(*args, full: bool = False, **kwargs):
-            _, docs = _with_client(f, False, args, kwargs)
+            _, found = _with_documents(f, False, args, kwargs)
             if full or summary is None:
-                return docs
-            return [summary(d) for d in docs] if isinstance(docs, list) else summary(docs)
+                return found
+            return [summary(d) for d in found] if isinstance(found, list) else summary(found)
 
         command = _rendered(wrapper, layout)
         return _full_opt(command) if summary is not None else command
@@ -61,16 +61,16 @@ def _read_command(summary=None, layout=None):
 def _write_command(f):
     """Decorator for commands that write; put it right above the def.
 
-    Adds --dry-run and calls the command with a client as its first argument.
+    Adds --dry-run and calls the command with the Documents as its first argument.
     The output is {"dry_run", "changes": [change records], "state": what the
     command returned if a dict, "note": if a str}; state and note only on a
-    real run. Commands never look at --dry-run: the client sends no writes
+    real run. Commands never look at --dry-run: Documents sends no writes
     on a dry run.
     """
     @functools.wraps(f)
     def wrapper(*args, dry_run: bool, **kwargs):
-        client, result = _with_client(f, dry_run, args, kwargs)
-        out = {"dry_run": dry_run, "changes": client.changes}
+        docs, result = _with_documents(f, dry_run, args, kwargs)
+        out = {"dry_run": dry_run, "changes": docs.changes}
         if not dry_run and result:
             out["state" if isinstance(result, dict) else "note"] = result
         return out
