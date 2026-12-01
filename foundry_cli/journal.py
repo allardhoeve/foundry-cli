@@ -4,7 +4,7 @@ from pathlib import Path
 
 import click
 
-from foundry_cli.commands import _read_command, _write_command
+from foundry_cli.commands import read_command, write_command
 from foundry_cli.documents import ACCESS, Documents
 
 
@@ -246,7 +246,7 @@ def group():
 # ── journal list / upsert / delete ────────────────────────────────────────────
 
 @group.command("list")
-@_read_command(_journal_summary)
+@read_command(_journal_summary)
 def list_cmd(docs: Documents):
     """List all journal entries.
 
@@ -264,7 +264,7 @@ def list_cmd(docs: Documents):
 @click.option("--public", is_flag=True,
               help="Players can see the journal (observer). Without it the journal "
                    "is set to private (none), even if it was public.")
-@_write_command
+@write_command
 def upsert_cmd(docs: Documents, title: str, folder: str | None, public: bool):
     """Create a journal entry, or update its access and folder.
 
@@ -276,7 +276,7 @@ def upsert_cmd(docs: Documents, title: str, folder: str | None, public: bool):
 
 @group.command("delete")
 @click.option("--title", required=True, help="Journal name, exact (case-sensitive).")
-@_write_command
+@write_command
 def delete_cmd(docs: Documents, title: str):
     """Delete every journal with this name, with all their pages.
 
@@ -295,7 +295,7 @@ def category():
 
 @category.command("list")
 @_journal_opt
-@_read_command(_category_summary)
+@read_command(_category_summary)
 def category_list_cmd(docs: Documents, journal_name: str):
     """List categories in a journal.
 
@@ -307,7 +307,7 @@ def category_list_cmd(docs: Documents, journal_name: str):
 @category.command("upsert")
 @_journal_opt
 @click.option("--name", required=True, help="Category name, exact (case-sensitive).")
-@_write_command
+@write_command
 def category_upsert_cmd(docs: Documents, journal_name: str, name: str):
     """Create a category; does nothing if one with this name exists.
 
@@ -319,7 +319,7 @@ def category_upsert_cmd(docs: Documents, journal_name: str, name: str):
 @category.command("delete")
 @_journal_opt
 @click.option("--name", required=True, help="Category name, exact (case-sensitive).")
-@_write_command
+@write_command
 def category_delete_cmd(docs: Documents, journal_name: str, name: str):
     """Delete every category with this name in the journal.
 
@@ -339,7 +339,7 @@ def page():
 
 @page.command("list")
 @_journal_opt
-@_read_command(_page_summary)
+@read_command(_page_summary)
 def page_list_cmd(docs: Documents, journal_name: str):
     """List pages in a journal.
 
@@ -353,7 +353,7 @@ def page_list_cmd(docs: Documents, journal_name: str):
 @page.command("show")
 @_journal_opt
 @click.option("--title", required=True, help="Page title, exact (case-sensitive).")
-@_read_command(lambda p: _page_summary(p) | {"content": p.get("text", {}).get("content")})
+@read_command(lambda p: _page_summary(p) | {"content": p.get("text", {}).get("content")})
 def page_show_cmd(docs: Documents, journal_name: str, title: str):
     """Print one page: the page list fields plus its HTML content.
 
@@ -382,7 +382,7 @@ def page_show_cmd(docs: Documents, journal_name: str, title: str):
 @click.option("--content-file", type=click.Path(exists=True), default=None,
               help="Path to an HTML file on the machine running foundry; "
                    "replaces what is there.")
-@_write_command
+@write_command
 def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
                     category_name: str | None, level: int, public: bool,
                     before: str | None, after: str | None,
@@ -412,7 +412,7 @@ def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
 @page.command("delete")
 @_journal_opt
 @click.option("--title", required=True, help="Page title, exact (case-sensitive).")
-@_write_command
+@write_command
 def page_delete_cmd(docs: Documents, journal_name: str, title: str):
     """Delete every page with this title in the journal.
 
@@ -426,7 +426,7 @@ def page_delete_cmd(docs: Documents, journal_name: str, title: str):
 @_journal_opt
 @click.option("--title", "titles", required=True, multiple=True,
               help="Page title; repeat in the new order.")
-@_write_command
+@write_command
 def page_reorder_cmd(docs: Documents, journal_name: str, titles: tuple[str, ...]):
     """Set the page sort order.
 

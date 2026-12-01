@@ -23,7 +23,7 @@ The core, each layer building on the one before:
 - `connection.py`: config, login, world check, connect retry, and `send`, the only code that talks to Foundry
 - `documents.py`: `get`, `create`, `update` and `delete`, named after Foundry's document actions. Every read and write goes through these. They keep the cache of documents read so far, record what each write changes, and implement `--dry-run`. Embedded documents (pages, categories, drawings) take `parent`, the uuid of the document that holds them, such as `"Scene.<id>"`.
 - `render.py`: the json and table renderers
-- `commands.py`: `_read_command` / `_write_command`, the one CLI seam. They hand each command a `Documents` as its first argument.
+- `commands.py`: `read_command` / `write_command`, the one CLI seam. They hand each command a `Documents` as its first argument.
 - `cli.py`: the root click group; it registers each feature's group
 
 The features are `actor.py`, `compendium.py`, `journal.py` and `hexmap/`. Each holds its operations as plain functions taking a `Documents` (`journal.page_upsert(docs, ...)`), its summaries, and its click `group` with the commands, which only forward to the operations. Features import the core, never the other way round. Game-system knowledge lives apart from Foundry knowledge, in `systems/` (`systems/shadowdark/actor.py`).
@@ -102,7 +102,7 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`f
 
 ## Output: commands return data, renderers decide the look
 
-Commands never print. A read command (`@_read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`), or the raw documents with `--full`. A write command (`@_write_command`) returns its resulting state; the decorator adds the change records the client collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). The client records changes as data; wording them is the table renderer's job.
+Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records the client collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). The client records changes as data; wording them is the table renderer's job.
 
 ## Conventions (not enforced by the tool)
 

@@ -6,9 +6,9 @@ import os
 
 import click
 
-from foundry_cli.connection import Connection, _load_config
+from foundry_cli.connection import Connection, load_config
 from foundry_cli.documents import Documents
-from foundry_cli.render import _RENDERERS
+from foundry_cli.render import RENDERERS
 
 
 _full_opt = click.option("--full", is_flag=True,
@@ -20,17 +20,17 @@ def _rendered(f, layout=None):
     the table renderer's default look for this command."""
     @functools.wraps(f)
     def wrapper(*args, fmt: str, **kwargs):
-        click.echo(_RENDERERS[fmt](f(*args, **kwargs), layout))
+        click.echo(RENDERERS[fmt](f(*args, **kwargs), layout))
 
     return click.option(
-        "--format", "fmt", type=click.Choice(list(_RENDERERS)),
+        "--format", "fmt", type=click.Choice(list(RENDERERS)),
         default=lambda: os.getenv("FOUNDRY_FORMAT", "json"),
         show_default="json, or $FOUNDRY_FORMAT",
         help="json for agents, table for people.")(wrapper)
 
 
 def _with_documents(f, dry_run: bool, args, kwargs):
-    docs = Documents(Connection(_load_config()))   # connects on first use
+    docs = Documents(Connection(load_config()))   # connects on first use
     docs.dry_run = dry_run
     try:
         return docs, f(docs, *args, **kwargs)
@@ -38,7 +38,7 @@ def _with_documents(f, dry_run: bool, args, kwargs):
         docs.connection.disconnect()
 
 
-def _read_command(summary=None, layout=None):
+def read_command(summary=None, layout=None):
     """Decorator for commands that read; put it right above the def.
 
     The command gets the Documents as its first argument and returns documents
@@ -58,7 +58,7 @@ def _read_command(summary=None, layout=None):
     return deco
 
 
-def _write_command(f):
+def write_command(f):
     """Decorator for commands that write; put it right above the def.
 
     Adds --dry-run and calls the command with the Documents as its first argument.
@@ -78,7 +78,7 @@ def _write_command(f):
     return click.option("--dry-run", is_flag=True,
                         help="Show what would change and write nothing.")(_rendered(wrapper))
 
-class _Arg(click.Argument):
+class Arg(click.Argument):
     """A click argument with help text; the MCP server uses it as the
     parameter description (plain click arguments have none)."""
     def __init__(self, *args, help: str | None = None, **kwargs):
@@ -86,7 +86,7 @@ class _Arg(click.Argument):
         self.help = help
 
 
-class _WorkflowGroup(click.Group):
+class WorkflowGroup(click.Group):
     """A group whose epilog is a verbatim workflow description. The MCP server
     puts it in its instructions once and points each of the group's tools there."""
     def format_epilog(self, ctx, formatter):

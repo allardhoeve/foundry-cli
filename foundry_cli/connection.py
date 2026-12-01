@@ -23,7 +23,7 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 
-def _load_config() -> dict:
+def load_config() -> dict:
     cfg = {
         "url":         os.getenv("FOUNDRY_URL", ""),
         "basic_user":  os.getenv("FOUNDRY_BASIC_USER", ""),

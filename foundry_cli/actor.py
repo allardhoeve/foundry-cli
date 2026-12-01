@@ -2,7 +2,7 @@
 
 import click
 
-from foundry_cli.commands import _read_command
+from foundry_cli.commands import read_command
 from foundry_cli.documents import Documents
 from foundry_cli.systems.shadowdark.actor import attack_inputs, attack_table
 
@@ -34,7 +34,7 @@ def group():
 
 
 @group.command("list")
-@_read_command(_actor_summary)
+@read_command(_actor_summary)
 def list_cmd(docs: Documents):
     """List all actors.
 
@@ -46,7 +46,7 @@ def list_cmd(docs: Documents):
 @group.command("show")
 @click.option("--name", default=None,
               help="Actor name, exact. Omit for every actor of type Player.")
-@_read_command(layout=attack_table)
+@read_command(layout=attack_table)
 def show_cmd(docs: Documents, name: str | None):
     """Show what feeds a Shadowdark character's attack rolls.
 

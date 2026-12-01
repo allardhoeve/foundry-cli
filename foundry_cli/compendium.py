@@ -2,7 +2,7 @@
 
 import click
 
-from foundry_cli.commands import _Arg, _read_command
+from foundry_cli.commands import Arg, read_command
 from foundry_cli.documents import Documents
 
 
@@ -34,9 +34,9 @@ def group():
 
 
 @group.command("get")
-@click.argument("uuid", cls=_Arg,
+@click.argument("uuid", cls=Arg,
                 help="Compendium UUID, e.g. Compendium.shadowdark.properties.Item.jq0m0lGb7QOCSJXL")
-@_read_command()
+@read_command()
 def get_cmd(docs: Documents, uuid: str):
     """Print one raw compendium document, embedded effects included.
 

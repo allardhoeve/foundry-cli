@@ -8,7 +8,7 @@ companion module in module/src/hexmap.js relies on the same flags.
 
 import click
 
-from foundry_cli.commands import _Arg, _WorkflowGroup, _read_command, _write_command
+from foundry_cli.commands import Arg, WorkflowGroup, read_command, write_command
 from foundry_cli.documents import Documents
 from foundry_cli.hexmap import hexgrid, hexstyle
 
@@ -307,7 +307,7 @@ _scene_opt = click.option("--scene", "scene_name", required=True,
                           help="Scene name, exactly as in Foundry's sidebar.")
 
 
-@click.group("hexmap", cls=_WorkflowGroup, epilog=_HEXMAP_HELP)
+@click.group("hexmap", cls=WorkflowGroup, epilog=_HEXMAP_HELP)
 def group():
     """Put labels on a hex map scene (POI names, GM-only or public)."""
 
@@ -320,7 +320,7 @@ def group():
               show_default=True,
               help="Which rows (pointy-top hexes) or columns (flat-top) sit half a hex "
                    "over on the printed map: even = 02, 04, ...; odd = 01, 03, ....")
-@_write_command
+@write_command
 def init_cmd(docs: Documents, scene_name: str, size: str, shifted: str):
     """Place the two anchor hexagons used for calibration.
 
@@ -346,7 +346,7 @@ def init_cmd(docs: Documents, scene_name: str, size: str, shifted: str):
 @_scene_opt
 @click.option("--label-pos", type=click.Choice(list(hexgrid.LABEL_POSITIONS)),
               help="Where labels sit within a hex (default: bottom, or the previous choice).")
-@_write_command
+@write_command
 def calibrate_cmd(docs: Documents, scene_name: str, label_pos: str | None):
     """Read the anchors and store the hex grid on the scene.
 
@@ -372,7 +372,7 @@ def calibrate_cmd(docs: Documents, scene_name: str, label_pos: str | None):
 @group.command("numbers")
 @_scene_opt
 @click.option("--remove", is_flag=True, help="Remove the numbers instead of drawing them.")
-@_write_command
+@write_command
 def numbers_cmd(docs: Documents, scene_name: str, remove: bool):
     """Put a number tag in the top of every hex (visible to everyone).
 
@@ -389,16 +389,16 @@ def numbers_cmd(docs: Documents, scene_name: str, remove: bool):
 
 
 @group.command("label")
-@click.argument("hex_id", metavar="HEX", cls=_Arg,
+@click.argument("hex_id", metavar="HEX", cls=Arg,
                 help="Hex number CCRR, e.g. 0816 (column 08, row 16).")
-@click.argument("text", required=False, cls=_Arg,
+@click.argument("text", required=False, cls=Arg,
                 help="Label text. Omit to change only visibility (--public/--hidden) or --pos.")
 @_scene_opt
 @click.option("--public/--hidden", "public", default=None,
               help="Show the label to players, or hide it (new labels start hidden).")
 @click.option("--pos", type=click.Choice(list(hexgrid.LABEL_POSITIONS)),
               help="Re-place the label within its hex (default: the scene's label position).")
-@_write_command
+@write_command
 def label_cmd(docs: Documents, hex_id: str, text: str | None, scene_name: str,
                      public: bool | None, pos: str | None):
     """Create or update the label on one hex (one label per hex).
@@ -419,10 +419,10 @@ def label_cmd(docs: Documents, hex_id: str, text: str | None, scene_name: str,
 
 
 @group.command("unlabel")
-@click.argument("hex_id", metavar="HEX", cls=_Arg,
+@click.argument("hex_id", metavar="HEX", cls=Arg,
                 help="Hex number CCRR, e.g. 0816 (column 08, row 16).")
 @_scene_opt
-@_write_command
+@write_command
 def unlabel_cmd(docs: Documents, hex_id: str, scene_name: str):
     """Remove the label from one hex. Fails if the hex has no label.
 
@@ -436,7 +436,7 @@ def unlabel_cmd(docs: Documents, hex_id: str, scene_name: str):
 
 @group.command("list")
 @_scene_opt
-@_read_command()
+@read_command()
 def list_cmd(docs: Documents, scene_name: str):
     """List the labels on a scene, with who can see them.
 

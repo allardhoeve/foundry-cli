@@ -78,4 +78,4 @@ def _render_table(data, layout=None) -> str:
     return "\n".join(lines)
 
 
-_RENDERERS = {"json": _render_json, "table": _render_table}
+RENDERERS = {"json": _render_json, "table": _render_table}
