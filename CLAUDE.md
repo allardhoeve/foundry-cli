@@ -102,7 +102,7 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`f
 
 ## Output: commands return data, renderers decide the look
 
-Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records the client collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). The client records changes as data; wording them is the table renderer's job.
+Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records `Documents` collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). `Documents` records changes as data; wording them is the table renderer's job.
 
 ## Conventions (not enforced by the tool)
 
