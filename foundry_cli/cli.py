@@ -5,6 +5,7 @@ from pathlib import Path
 import click
 
 import hexgrid
+from foundry_cli import compendium
 from foundry_cli.client import FoundryClient
 from foundry_cli.commands import _Arg, _read_command, _WorkflowGroup, _write_command
 from foundry_cli.documents import _ACCESS
@@ -150,23 +151,6 @@ def actor_show(client: FoundryClient, name: str | None):
     formulas are not evaluated.
     """
     return client.actor_show(name)
-
-
-@cli.group()
-def compendium():
-    """Read compendium documents."""
-
-
-@compendium.command("get")
-@click.argument("uuid", cls=_Arg,
-                help="Compendium UUID, e.g. Compendium.shadowdark.properties.Item.jq0m0lGb7QOCSJXL")
-@_read_command()
-def compendium_get(client: FoundryClient, uuid: str):
-    """Print one raw compendium document, embedded effects included.
-
-    Compendium UUIDs appear in actor data where items link to their source.
-    """
-    return client.compendium_get(uuid)
 
 
 @cli.group()
@@ -561,3 +545,5 @@ def hexmap_list_cmd(client: FoundryClient, scene_name: str):
     """
     return client.hexmap_list(scene_name)
 
+
+cli.add_command(compendium.group)

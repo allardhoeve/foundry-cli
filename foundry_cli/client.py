@@ -117,29 +117,6 @@ class FoundryClient(Documents):
             actors = [a for a in actors if a.get("type") == "Player"]
         return [_attack_inputs(a) for a in sorted(actors, key=lambda a: a["name"])]
 
-    # ── Compendium ────────────────────────────────────────────────────────────
-
-    def compendium_get(self, uuid: str) -> dict:
-        """Fetch one raw document by compendium UUID, e.g.
-        Compendium.shadowdark.properties.Item.jq0m0lGb7QOCSJXL"""
-        parts = uuid.split(".")
-        if len(parts) != 5 or parts[0] != "Compendium":
-            raise click.ClickException(
-                f"Not a compendium UUID: '{uuid}'. "
-                "Expected Compendium.<package>.<pack>.<Type>.<id>")
-        _, package, pack_name, doc_type, doc_id = parts
-        pack = f"{package}.{pack_name}"
-        try:
-            docs = self.get(doc_type, {"_id": doc_id}, pack=pack)
-        except click.ClickException as e:
-            # Foundry reports an unknown pack as a JS TypeError on packData.
-            if "packData" in e.message:
-                raise click.ClickException(f"Compendium pack '{pack}' not found") from None
-            raise
-        if not docs:
-            raise click.ClickException(f"Document '{doc_id}' not found in compendium '{pack}'")
-        return docs[0]
-
     # ── Journal ───────────────────────────────────────────────────────────────
 
     def get_journals(self) -> list:
