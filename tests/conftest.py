@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env.test", override=True)
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from foundry import FoundryClient  # noqa: E402
+from foundry_cli.client import FoundryClient  # noqa: E402
 
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "compose.yml"
 

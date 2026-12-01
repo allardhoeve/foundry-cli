@@ -2,7 +2,7 @@
 """MCP server for Foundry VTT, generated from the foundry CLI.
 
 Every CLI command becomes one MCP tool, so the two never drift apart: add a
-command to foundry.py and it is a tool here too. `foundry hexmap label`
+command to foundry_cli/cli.py and it is a tool here too. `foundry hexmap label`
 becomes `hexmap_label`; its arguments and options become the tool's
 parameters; its help text becomes the tool's description. A group's
 workflow (its epilog) goes into the server instructions once, and each tool

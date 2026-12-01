@@ -1,7 +1,7 @@
 import click
 import pytest
 
-from foundry import _ability_mod, _attack_inputs
+from foundry_cli.client import _ability_mod, _attack_inputs
 
 
 def _change(key, value, type_="add"):

@@ -4,7 +4,7 @@ import click
 import pytest
 
 from conftest import make_cfg
-from foundry import FoundryClient
+from foundry_cli.client import FoundryClient
 
 
 def test_wrong_world(client):
@@ -30,7 +30,7 @@ def _flaky_connect(monkeypatch, failures: int = 0, fail_on: set[int] = frozenset
     `fail_on`) fail like a missed handshake; record backoff sleeps instead of
     sleeping."""
     import socketio
-    import foundry
+    from foundry_cli import connection
     orig = socketio.Client.connect
     calls, sleeps = [0], []
 
@@ -42,7 +42,7 @@ def _flaky_connect(monkeypatch, failures: int = 0, fail_on: set[int] = frozenset
         return orig(self, *a, **k)
 
     monkeypatch.setattr(socketio.Client, "connect", connect)
-    monkeypatch.setattr(foundry.time, "sleep", sleeps.append)
+    monkeypatch.setattr(connection.time, "sleep", sleeps.append)
     return calls, sleeps
 
 

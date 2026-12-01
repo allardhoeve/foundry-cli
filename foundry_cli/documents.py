@@ -1,0 +1,170 @@
+"""Documents read and written in one run: the cache of what was read, the
+change records every write produces, and --dry-run."""
+
+from foundry_cli.connection import Connection
+
+
+# ── Change descriptions ────────────────────────────────────────────────────────
+# Every write goes through Documents._emit, which describes it against the
+# documents read so far: what --dry-run prints, and what writes report.
+
+_MISSING = object()
+_ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
+_KIND = {"JournalEntry": "journal", "JournalEntryPage": "page",
+         "JournalEntryCategory": "category", "Drawing": "drawing",
+         "Scene": "scene", "Folder": "folder"}
+_EMBEDDED = ("pages", "categories", "drawings")
+_COLLAPSE = 5   # more documents than this in one write: one summary line
+
+
+def _flatten(d: dict, prefix: str = "") -> dict:
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict) and v:
+            out |= _flatten(v, f"{prefix}{k}.")
+        else:
+            out[f"{prefix}{k}"] = v
+    return out
+
+
+def _lookup(doc: dict, path: str):
+    for part in path.split("."):
+        if not isinstance(doc, dict) or part not in doc:
+            return _MISSING
+        doc = doc[part]
+    return doc
+
+
+def _merge(a: dict, b: dict) -> dict:
+    out = dict(a)
+    for k, v in b.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+class Documents(Connection):
+    def __init__(self, cfg: dict):
+        super().__init__(cfg)
+        # dry_run: describe writes in self.changes but do not send them.
+        self.dry_run = False
+        self.changes: list[str] = []
+        self._known: dict[str, dict] = {}   # documents read so far, by id
+
+    def _emit(self, payload: dict) -> dict:
+        """Send one modifyDocument request. Writes are recorded in
+        self.changes first (see _record); updates that change nothing are not
+        sent, and with dry_run no write is sent."""
+        action = payload.get("action")
+        if action not in ("create", "update", "delete"):
+            return self._send(payload)
+        op = payload["operation"]
+        kind = _KIND.get(payload["type"], payload["type"])
+        if action == "update":
+            given = op["updates"]
+            op["updates"] = [u for u in given if self._changed_paths(u) != []]
+            if not op["updates"]:
+                if len(given) == 1:
+                    self.changes.append(self._record("unchanged", kind, self._known[given[0]["_id"]]))
+                return {"result": [self._known[u["_id"]] for u in given]}
+        self.changes += self._records(kind, action, op)
+        if self.dry_run:
+            if action == "create":
+                return {"result": [d | {"_id": "(new)"} for d in op["data"]]}
+            if action == "delete":
+                return {"result": op["ids"]}
+            return {"result": [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]}
+        r = self._send(payload)
+        if action == "update":
+            # Foundry returns only the diff; report the whole resulting document.
+            r["result"] = [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]
+            for doc in r["result"]:
+                if doc["_id"] in self._known:
+                    self._known[doc["_id"]] = doc
+        return r
+
+    def _remember(self, docs: list) -> None:
+        for d in docs:
+            if isinstance(d, dict) and "_id" in d:
+                self._known[d["_id"]] = d
+                for key in _EMBEDDED:
+                    self._remember(d.get(key) or [])
+
+    def _changed_paths(self, update: dict) -> list[str] | None:
+        """Paths an update would change; None if the document was never read."""
+        before = self._known.get(update["_id"])
+        if before is None:
+            return None
+        return [k for k, v in _flatten({k: v for k, v in update.items() if k != "_id"}).items()
+                if _lookup(before, k) != v]
+
+    # A change record is data, not a sentence; renderers word it:
+    #   {"action": "update", "kind": "page", "id": "...", "name": "Grimlash",
+    #    "fields": {"access": ["inherit", "observer"], "text.content": [{"chars": 14}, {"chars": 69}]}}
+    # More than _COLLAPSE documents in one write become one record with
+    # "count" plus "first"/"last" names, or for updates the changed "fields" paths.
+
+    def _name(self, doc: dict) -> str | None:
+        hm = doc.get("flags", {}).get("world", {}).get("hexmap", {})
+        if "name" in doc:
+            return doc["name"]
+        if hm:
+            return f"{hm.get('kind')} {hm.get('hex')}"
+        return None
+
+    def _field_value(self, path: str, v):
+        """A value as an agent wants to read it: access words, names for ids
+        of documents read before, and a length instead of long text."""
+        if v is _MISSING:
+            return None
+        if path == "ownership.default":
+            return _ACCESS.get(v, v)
+        if isinstance(v, str) and v in self._known and "name" in self._known[v]:
+            return self._known[v]["name"]
+        if isinstance(v, str) and len(v) > 40:
+            return {"chars": len(v)}
+        return v
+
+    def _record(self, action: str, kind: str, doc: dict, update: dict | None = None) -> dict:
+        rec = {"action": action, "kind": kind, "id": doc.get("_id"), "name": self._name(doc)}
+        if update is not None:
+            paths = self._changed_paths(update)
+            if paths is None:   # never read: list what is sent, without old values
+                paths = [k for k in _flatten(update) if k != "_id"]
+            rec["fields"] = {
+                ("access" if path == "ownership.default" else path):
+                    [self._field_value(path, _lookup(doc, path)),
+                     self._field_value(path, _lookup(update, path))]
+                for path in paths}
+        return {k: v for k, v in rec.items() if v is not None}
+
+    def _records(self, kind: str, action: str, op: dict) -> list[dict]:
+        if action == "create":
+            docs = op["data"]
+        elif action == "delete":
+            docs = [self._known.get(i, {"_id": i}) for i in op["ids"]]
+        else:
+            docs = op["updates"]
+        if len(docs) > _COLLAPSE:
+            rec = {"action": action, "kind": kind, "count": len(docs)}
+            if action == "update":
+                rec["fields"] = sorted({p for u in docs for p in (self._changed_paths(u) or [])})
+            else:
+                rec |= {"first": self._name(docs[0]), "last": self._name(docs[-1])}
+            return [rec]
+        if action == "update":
+            return [self._record(action, kind, self._known.get(u["_id"], {"_id": u["_id"]}), u)
+                    for u in docs]
+        return [self._record(action, kind, d) for d in docs]
+
+    def _get(self, doc_type: str, query: dict | None = None, pack: str | None = None) -> list:
+        operation: dict = {"query": query or {}}
+        if pack is not None:
+            operation["pack"] = pack
+        r = self._emit({
+            "type": doc_type,
+            "action": "get",
+            "operation": operation,
+        })
+        docs = r.get("result", [])
+        self._remember(docs)
+        return docs

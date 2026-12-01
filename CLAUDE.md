@@ -14,6 +14,19 @@ uv run python foundry.py [COMMAND] --help
 
 Credentials are loaded from `.env` (see `.env` for required keys). The active world must match `FOUNDRY_WORLD` — the tool errors clearly if it does not.
 
+## Code layout
+
+`foundry.py` is only the entry script; the code is in `foundry_cli/`. Each layer below builds on the one before it:
+
+- `connection.py`: config, login, world check, connect retry, and `_send`, the only code that talks to Foundry
+- `documents.py`: the cache of documents read so far, change records, `--dry-run` (`_emit`, `_get`)
+- `client.py`: `FoundryClient`, every feature's operations
+- `render.py`: the json and table renderers
+- `commands.py`: `_read_command` / `_write_command`, the one CLI seam
+- `cli.py`: the click command tree
+
+Issue #11 describes where this is heading: features move out of `client.py` and `cli.py` into one module each.
+
 ## Live Foundry is read-only for agents
 
 `.env` points at the user's live game. Never write to it: no `upsert`, `delete` or `reorder` commands, no `hexmap` commands other than `list`, no write MCP tools (`*_upsert`, `*_delete`, `journal_page_reorder`, and every `hexmap_*` tool except `hexmap_list`), and no create/update/delete through `FoundryClient` internals. This also applies to "just testing" a change or fixing data you found broken. Report what needs changing and let the user do it.
@@ -69,7 +82,7 @@ Every write command takes `--dry-run`: it shows what would change and writes not
 
 ## Hex maps and the companion module
 
-`foundry hexmap` draws labels, hex numbers and calibration anchors as Drawings tagged `flags.world.hexmap.kind` = `label` | `number` | `anchor`. The Foundry module in `module/` (released separately via `module-v*` tags) relies on that flag to toggle labels and numbers per user. Change the flag on one side and you must change it on the other: `foundry.py` / `hexstyle.py` and `module/src/hexmap.js`.
+`foundry hexmap` draws labels, hex numbers and calibration anchors as Drawings tagged `flags.world.hexmap.kind` = `label` | `number` | `anchor`. The Foundry module in `module/` (released separately via `module-v*` tags) relies on that flag to toggle labels and numbers per user. Change the flag on one side and you must change it on the other: `foundry_cli/client.py` / `hexstyle.py` and `module/src/hexmap.js`.
 
 Text boxes are sized by measuring with the Shadowdark submodule's font files (`hexstyle.py`, Pillow). There is one style on purpose (bold, readable zoomed out); don't add presets without asking.
 

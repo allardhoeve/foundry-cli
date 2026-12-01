@@ -4,12 +4,12 @@ import json
 
 from click.testing import CliRunner
 
-import foundry
+from foundry_cli.cli import cli
 from test_hexmap import _setup, scene  # noqa: F401  (scene is a fixture)
 
 
 def _run(*args: str):
-    r = CliRunner().invoke(foundry.cli, list(args))
+    r = CliRunner().invoke(cli, list(args))
     assert r.exit_code == 0, r.output
     return json.loads(r.output)
 
@@ -61,7 +61,7 @@ def test_long_text_shows_as_a_length(client, journal):
 def test_table_format_words_the_changes(client, journal):
     client.category_upsert(journal, "NPCs")
     page = client.page_upsert(journal, "Grimlash", "NPCs", 1, False, "<p>orc</p>")
-    r = CliRunner().invoke(foundry.cli, [
+    r = CliRunner().invoke(cli, [
         "journal", "page", "upsert", "--journal", journal, "--title", "Grimlash",
         "--category", "NPCs", "--level", "2", "--content", "<p>orc</p>", "--format", "table"])
     assert r.exit_code == 0, r.output
@@ -69,7 +69,7 @@ def test_table_format_words_the_changes(client, journal):
     assert lines[0] == f'updated page "Grimlash" ({page["_id"]}): title.level 1 -> 2'
     assert lines[1].split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "ACCESS", "SORT"]
 
-    r = CliRunner().invoke(foundry.cli, [
+    r = CliRunner().invoke(cli, [
         "journal", "page", "delete", "--journal", journal, "--title", "Grimlash",
         "--dry-run", "--format", "table"])
     assert r.output.splitlines() == [f'would delete page "Grimlash" ({page["_id"]})']

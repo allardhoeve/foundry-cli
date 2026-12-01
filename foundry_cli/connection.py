@@ -1,0 +1,167 @@
+"""The connection to Foundry: config, login, world check, and _send, the only
+code that puts a request on the wire.
+
+Credentials are loaded from .env (or env vars):
+  FOUNDRY_URL, FOUNDRY_BASIC_USER, FOUNDRY_BASIC_PASS,
+  FOUNDRY_WORLD, FOUNDRY_GM_USER, FOUNDRY_GM_PASSWORD
+"""
+
+import base64
+import os
+import random
+import threading
+import time
+from pathlib import Path
+
+import click
+import requests
+import socketio
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+
+# ── Config ─────────────────────────────────────────────────────────────────────
+
+def _load_config() -> dict:
+    cfg = {
+        "url":         os.getenv("FOUNDRY_URL", ""),
+        "basic_user":  os.getenv("FOUNDRY_BASIC_USER", ""),
+        "basic_pass":  os.getenv("FOUNDRY_BASIC_PASS", ""),
+        "world":       os.getenv("FOUNDRY_WORLD", ""),
+        "gm_user":     os.getenv("FOUNDRY_GM_USER", ""),
+        "gm_password": os.getenv("FOUNDRY_GM_PASSWORD", ""),
+    }
+    missing = [k for k in ("url", "world", "gm_user") if not cfg[k]]
+    if missing:
+        raise click.ClickException(f"Missing config: {', '.join(missing)}. Check .env")
+    return cfg
+
+
+
+class Connection:
+    def __init__(self, cfg: dict):
+        self._url = cfg["url"].rstrip("/")
+        self._basic = (cfg["basic_user"], cfg["basic_pass"])
+        self._world = cfg["world"]
+        self._gm_user = cfg["gm_user"]
+        self._gm_password = cfg["gm_password"]
+
+        self._connected = False
+
+        self._http = requests.Session()
+        if self._basic[0]:
+            self._http.auth = self._basic
+
+        self._sio = socketio.Client(logger=False, engineio_logger=False)
+        self._ready = threading.Event()
+
+        @self._sio.event
+        def connect():
+            self._ready.set()
+
+    def _socket_headers(self) -> dict:
+        headers = {"Cookie": "; ".join(f"{k}={v}" for k, v in self._http.cookies.items())}
+        if self._basic[0]:
+            token = base64.b64encode(f"{self._basic[0]}:{self._basic[1]}".encode()).decode()
+            headers["Authorization"] = f"Basic {token}"
+        return headers
+
+    def _check_world(self):
+        r = self._http.get(f"{self._url}/api/status")
+        r.raise_for_status()
+        status = r.json()
+        if not status.get("active"):
+            raise click.ClickException("No world is active on this Foundry instance")
+        active = status.get("world", "")
+        if active != self._world:
+            raise click.ClickException(
+                f"Expected world '{self._world}' but '{active}' is active")
+
+    # Each CLI process opens its own Socket.io connections, so many parallel
+    # calls (e.g. MCP tools fired at once) can make Foundry miss a handshake.
+    # Retry with exponential backoff plus jitter, so the retries spread out.
+    _CONNECT_ATTEMPTS = 5
+    _BACKOFF_BASE = 0.25   # seconds: ~0.25, 0.5, 1, 2 before attempts 2-5
+
+    def _socket_connect(self, sio: socketio.Client) -> None:
+        for attempt in range(self._CONNECT_ATTEMPTS):
+            try:
+                sio.connect(self._url, headers=self._socket_headers(), transports=["websocket"])
+                return
+            except socketio.exceptions.ConnectionError as e:
+                if attempt == self._CONNECT_ATTEMPTS - 1:
+                    raise click.ClickException(
+                        f"Could not open a Socket.io connection to {self._url} after "
+                        f"{self._CONNECT_ATTEMPTS} attempts ({e}). Foundry may be busy; "
+                        "it is safe to retry.") from None
+                delay = self._BACKOFF_BASE * 2 ** attempt
+                time.sleep(delay + random.uniform(0, delay / 2))
+
+    def _discover_user_id(self) -> str:
+        result: list = [None]
+        done = threading.Event()
+        sio = socketio.Client(logger=False, engineio_logger=False)
+
+        @sio.event
+        def connect():
+            def on_data(data):
+                result[0] = data
+                done.set()
+            sio.emit("getJoinData", callback=on_data)
+
+        self._socket_connect(sio)
+        done.wait(timeout=10)
+        sio.disconnect()
+
+        data = result[0]
+        if not data:
+            raise click.ClickException("getJoinData returned no data")
+
+        users = data.get("users", [])
+        for u in users:
+            if u.get("name", "").lower() == self._gm_user.lower():
+                return u["_id"]
+
+        names = [u.get("name") for u in users]
+        raise click.ClickException(f"User '{self._gm_user}' not found. Available: {names}")
+
+    def connect(self):
+        self._check_world()
+        self._http.get(f"{self._url}/join")
+        user_id = self._user_id = self._discover_user_id()
+        # v14 rejects the join POST without a same-origin fetch header, and
+        # expects username + userId in place of the old lowercase userid.
+        r = self._http.post(f"{self._url}/join",
+                            headers={"Sec-Fetch-Site": "same-origin"},
+                            json={"action": "join", "username": self._gm_user,
+                                  "userId": user_id,
+                                  "password": self._gm_password})
+        r.raise_for_status()
+        self._socket_connect(self._sio)
+        if not self._ready.wait(timeout=10):
+            raise click.ClickException("Socket.io connection timed out")
+        self._connected = True
+
+    def disconnect(self):
+        if self._connected:
+            self._sio.disconnect()
+            self._connected = False
+
+    def _send(self, payload: dict) -> dict:
+        if not self._connected:
+            self.connect()
+        result: list = [None]
+        done = threading.Event()
+
+        def ack(response):
+            result[0] = response
+            done.set()
+
+        self._sio.emit("modifyDocument", payload, callback=ack)
+        if not done.wait(timeout=15):
+            raise click.ClickException("No response from Foundry (timeout)")
+        r = result[0]
+        if r.get("error"):
+            raise click.ClickException(r["error"].get("message", str(r["error"])))
+        return r
