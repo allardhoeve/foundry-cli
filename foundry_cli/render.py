@@ -2,7 +2,6 @@
 
 import json
 
-
 # ── Output ────────────────────────────────────────────────────────────────────
 # Commands return data; a renderer decides how it looks (as in Django REST
 # framework). json is for agents and the default; table is for people. Set

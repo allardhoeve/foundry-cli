@@ -6,7 +6,6 @@ from collections.abc import Callable
 
 from foundry_cli.connection import Connection
 
-
 # ── Change descriptions ────────────────────────────────────────────────────────
 # Every write goes through Documents._write, which describes it against the
 # documents read so far: what --dry-run prints, and what writes report.

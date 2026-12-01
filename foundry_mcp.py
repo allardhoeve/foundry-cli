@@ -32,7 +32,7 @@ from pathlib import Path
 
 import anyio
 import click
-import mcp.types as types
+from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
@@ -197,7 +197,7 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
 def run_tool(spec: ToolSpec, arguments: dict) -> tuple[bool, str]:
     """Run the CLI command for a tool call. Returns (ok, output)."""
     proc = subprocess.run([sys.executable, str(CLI_PATH), *spec.argv(arguments)],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
                           env=os.environ | {"FOUNDRY_FORMAT": "json"})
     out = proc.stdout.strip()
     if proc.returncode != 0:

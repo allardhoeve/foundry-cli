@@ -7,7 +7,6 @@ import click
 from foundry_cli.commands import read_command, write_command
 from foundry_cli.documents import LEVELS, Documents
 
-
 # What players may do, as words (see LEVELS), to Foundry ownership levels.
 # Journals are top-level documents and cannot inherit; pages can.
 _LEVEL = {word: level for level, word in LEVELS.items()}

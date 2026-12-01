@@ -5,7 +5,6 @@ See docs/shadowdark-data-model.md for the data they read."""
 
 import re
 
-
 # Effect keys that can change a to-hit roll: attack/damage roll bonuses,
 # item bonus blocks, and ability scores (which drive the modifier).
 _ATTACK_KEY = re.compile(

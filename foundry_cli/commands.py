@@ -10,7 +10,6 @@ from foundry_cli.connection import Connection, load_config
 from foundry_cli.documents import Documents
 from foundry_cli.render import RENDERERS
 
-
 _full_opt = click.option("--full", is_flag=True,
                          help="Print the raw Foundry documents instead of the summary (large).")
 

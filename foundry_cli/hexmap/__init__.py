@@ -15,7 +15,6 @@ from foundry_cli.documents import Documents
 from foundry_cli.hexmap import hexgrid, textbox
 
 
-
 def _change_name(doc: dict) -> str | None:
     """Name a hexmap Drawing in change records, e.g. "label 0816"."""
     hm = doc.get("flags", {}).get("world", {}).get("hexmap", {})

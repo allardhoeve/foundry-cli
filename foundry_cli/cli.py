@@ -4,7 +4,6 @@ import click
 
 from foundry_cli import actor, compendium, hexmap, journal
 
-
 _COMMAND_TREE = """\
   actor list  [--full]
   actor show  [--name NAME]

@@ -9,10 +9,10 @@ import anyio
 import click
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from test_hexmap import _setup, scene  # noqa: F401  (scene is a fixture)
 
 import foundry
 import foundry_mcp
-from test_hexmap import _setup, scene  # noqa: F401  (scene is a fixture)
 
 SPECS = {s.name: s for s in foundry_mcp.build_specs()}
 
@@ -81,12 +81,11 @@ def _call(tool: str, args: dict) -> tuple[bool, str, list[str]]:
         params = StdioServerParameters(command=sys.executable,
                                        args=[str(Path(foundry_mcp.__file__))],
                                        env=dict(os.environ))
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                names = [t.name for t in (await session.list_tools()).tools]
-                result = await session.call_tool(tool, args)
-                return not result.isError, result.content[0].text, names
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            names = [t.name for t in (await session.list_tools()).tools]
+            result = await session.call_tool(tool, args)
+            return not result.isError, result.content[0].text, names
     return anyio.run(go)
 
 

@@ -1,7 +1,6 @@
 import json
 import uuid
 
-
 from foundry_cli import journal as journals
 
 

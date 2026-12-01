@@ -1,7 +1,8 @@
+import contextlib
 import os
+import subprocess
 import sys
 import time
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -12,9 +13,9 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env.test", override=True)
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from foundry_cli import journal as journals  # noqa: E402
-from foundry_cli.connection import Connection  # noqa: E402
-from foundry_cli.documents import Documents  # noqa: E402
+from foundry_cli import journal as journals
+from foundry_cli.connection import Connection
+from foundry_cli.documents import Documents
 
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "compose.yml"
 
@@ -35,14 +36,13 @@ def make_cfg(**overrides) -> dict:
 def _wait_for_world(url: str, world: str, timeout: int = 60) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
+        # Foundry refuses connections or answers garbage while it starts.
+        with contextlib.suppress(requests.RequestException, ValueError):
             r = requests.get(f"{url}/api/status", timeout=2)
             if r.ok:
                 s = r.json()
                 if s.get("active") and s.get("world") == world:
                     return
-        except Exception:
-            pass
         time.sleep(2)
     raise TimeoutError(f"World '{world}' never became active within {timeout}s")
 
