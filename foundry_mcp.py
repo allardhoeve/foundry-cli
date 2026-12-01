@@ -47,7 +47,9 @@ texts show CLI syntax: `--scene Landel` is the `scene` parameter, and
 `foundry hexmap label 0816 "Wormden Keep"` is hexmap_label(hex="0816",
 text="Wormden Keep").
 
-Documents are found by name, matched exactly (case-sensitive).
+Documents are found by name, matched exactly (case-sensitive), or by id when
+no name matches. A name several documents share fails with their ids; repeat
+the call with the id.
 
 Every write tool takes dry_run and returns {"dry_run", "changes", "state"}.
 Each change is {"action": create|update|delete|unchanged, "kind", "id",
@@ -194,11 +196,25 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
     return specs
 
 
-def run_tool(spec: ToolSpec, arguments: dict) -> tuple[bool, str]:
+# Seconds a tool call may take before its subprocess is stopped. Generous:
+# the CLI has its own, shorter timeouts on every request to Foundry, so this
+# only catches a command that hangs anyway.
+TOOL_TIMEOUT = 120
+
+
+def run_tool(spec: ToolSpec, arguments: dict, timeout: float = TOOL_TIMEOUT) -> tuple[bool, str]:
     """Run the CLI command for a tool call. Returns (ok, output)."""
-    proc = subprocess.run([sys.executable, str(CLI_PATH), *spec.argv(arguments)],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
-                          env=os.environ | {"FOUNDRY_FORMAT": "json"})
+    try:
+        proc = subprocess.run([sys.executable, str(CLI_PATH), *spec.argv(arguments)],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              check=False, timeout=timeout,
+                              env=os.environ | {"FOUNDRY_FORMAT": "json"})
+    except subprocess.TimeoutExpired:
+        writes = any(p.name == "dry_run" for p in spec.params)
+        return False, (
+            f"foundry {' '.join(spec.path)} was stopped after {timeout:g}s without finishing. " + (
+                "Its writes may or may not have been applied; read the documents "
+                "before retrying." if writes else "It only reads; it is safe to retry."))
     out = proc.stdout.strip()
     if proc.returncode != 0:
         return False, "\n".join(x for x in (out, proc.stderr.strip()) if x)

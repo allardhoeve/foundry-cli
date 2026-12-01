@@ -102,6 +102,14 @@ def test_mcp_round_trip_hexmap(client, scene):  # noqa: F811
         "hex": "0816", "text": "Wormden Keep", "hidden": False, "id": None}
 
 
+def test_hung_tool_is_stopped(monkeypatch, hung_foundry):
+    monkeypatch.setenv("FOUNDRY_URL", hung_foundry)
+    ok, text = foundry_mcp.run_tool(SPECS["journal_list"], {}, timeout=1)
+    assert not ok and "stopped after 1s" in text and "safe to retry" in text
+    ok, text = foundry_mcp.run_tool(SPECS["journal_delete"], {"title": "X"}, timeout=1)
+    assert not ok and "may or may not" in text
+
+
 def test_mcp_errors_come_back_as_tool_errors(client):
     ok, text, _ = _call("hexmap_list", {"scene": "_pytest_no_such_scene"})
     assert not ok

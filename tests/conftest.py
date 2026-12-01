@@ -1,5 +1,6 @@
 import contextlib
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -68,3 +69,12 @@ def journal(client):
     journals.upsert(client, name, folder=None)
     yield name
     journals.delete(client, name)
+
+
+@pytest.fixture
+def hung_foundry():
+    """The URL of a server that accepts connections and never answers."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        yield f"http://127.0.0.1:{s.getsockname()[1]}"

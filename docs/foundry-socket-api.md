@@ -1117,6 +1117,15 @@ Check for `result.get("error")` before using the result.
 
 `modifyDocument` callbacks have a 15-second timeout. No response within that window means the socket connection is broken or the server is overloaded.
 
+Foundry sets none of these; they are the CLI's own, and each ends in an error that says what timed out and whether a retry is safe:
+
+| What | Timeout | Retry |
+|------|---------|-------|
+| HTTP requests (`/api/status`, `/join`, the join POST) | 30s | safe: login writes nothing to the world |
+| `getJoinData` | 10s | safe |
+| A `modifyDocument` request | 15s | safe for `get`; a write may or may not have been applied |
+| An MCP tool call (the whole CLI subprocess) | 120s | safe for read tools; read the documents before retrying a write |
+
 ### Common error conditions
 
 | Condition | Message pattern |

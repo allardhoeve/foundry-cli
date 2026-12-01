@@ -40,6 +40,11 @@ def load_config() -> dict:
 
 
 class Connection:
+    # Seconds to wait for Foundry to answer an HTTP request. Login only reads
+    # (the join POST starts a session, nothing in the world), so a timeout
+    # there is always safe to retry.
+    HTTP_TIMEOUT = 30
+
     def __init__(self, cfg: dict):
         self._url = cfg["url"].rstrip("/")
         self._basic = (cfg["basic_user"], cfg["basic_pass"])
@@ -67,8 +72,17 @@ class Connection:
             headers["Authorization"] = f"Basic {token}"
         return headers
 
+    def _request(self, method: str, path: str, **kwargs) -> requests.Response:
+        try:
+            return self._http.request(method, f"{self._url}{path}",
+                                      timeout=self.HTTP_TIMEOUT, **kwargs)
+        except requests.Timeout:
+            raise click.ClickException(
+                f"Foundry at {self._url} did not answer {method} {path} within "
+                f"{self.HTTP_TIMEOUT}s. Nothing was written; it is safe to retry.") from None
+
     def _check_world(self):
-        r = self._http.get(f"{self._url}/api/status")
+        r = self._request("GET", "/api/status")
         r.raise_for_status()
         status = r.json()
         if not status.get("active"):
@@ -116,7 +130,9 @@ class Connection:
 
         data = result[0]
         if not data:
-            raise click.ClickException("getJoinData returned no data")
+            raise click.ClickException(
+                "Foundry did not send its join data within 10s. Nothing was written; "
+                "it is safe to retry.")
 
         users = data.get("users", [])
         for u in users:
@@ -128,15 +144,15 @@ class Connection:
 
     def connect(self):
         self._check_world()
-        self._http.get(f"{self._url}/join")
+        self._request("GET", "/join")
         user_id = self.user_id = self._discover_user_id()
         # v14 rejects the join POST without a same-origin fetch header, and
         # expects username + userId in place of the old lowercase userid.
-        r = self._http.post(f"{self._url}/join",
-                            headers={"Sec-Fetch-Site": "same-origin"},
-                            json={"action": "join", "username": self._gm_user,
-                                  "userId": user_id,
-                                  "password": self._gm_password})
+        r = self._request("POST", "/join",
+                          headers={"Sec-Fetch-Site": "same-origin"},
+                          json={"action": "join", "username": self._gm_user,
+                                "userId": user_id,
+                                "password": self._gm_password})
         r.raise_for_status()
         self._socket_connect(self._sio)
         if not self._ready.wait(timeout=10):
@@ -161,7 +177,12 @@ class Connection:
 
         self._sio.emit("modifyDocument", payload, callback=ack)
         if not done.wait(timeout=15):
-            raise click.ClickException("No response from Foundry (timeout)")
+            action = payload.get("action")
+            raise click.ClickException(
+                f"Foundry did not answer {action} {payload.get('type')} within 15s. " + (
+                    "Nothing was written; it is safe to retry." if action == "get" else
+                    "The write may or may not have been applied; read the document "
+                    "before retrying."))
         r = result[0]
         if r.get("error"):
             raise click.ClickException(r["error"].get("message", str(r["error"])))

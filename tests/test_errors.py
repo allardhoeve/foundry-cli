@@ -57,3 +57,9 @@ def test_both_connections_retry(client, monkeypatch):
     assert isinstance(fc.get("Scene"), list)
     fc.connection.disconnect()
     assert calls[0] == 4 and len(sleeps) == 2
+
+
+def test_http_timeout_is_a_clear_error(monkeypatch, hung_foundry):
+    monkeypatch.setattr(Connection, "HTTP_TIMEOUT", 0.5)
+    with pytest.raises(click.ClickException, match="did not answer.*safe to retry"):
+        Connection(make_cfg(url=hung_foundry)).connect()
