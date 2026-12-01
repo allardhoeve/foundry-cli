@@ -69,3 +69,27 @@ def test_delete(client, journal):
 
 def test_delete_not_found(client, journal):
     assert client.page_delete(journal, "_nonexistent") is False
+
+
+def test_list_json_is_a_compact_summary(client, journal):
+    import json
+    from click.testing import CliRunner
+    import foundry
+
+    client.category_upsert(journal, "NPCs")
+    client.page_upsert(journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
+    runner = CliRunner()
+    r = runner.invoke(foundry.cli, ["journal", "page", "list", "--journal", journal, "--json"])
+    assert r.exit_code == 0, r.output
+    [page] = json.loads(r.output)
+    assert page | {"id": None, "sort": None} == {
+        "id": None, "name": "Grimlash", "type": "text", "category": "NPCs",
+        "level": 2, "access": "inherit", "sort": None}
+
+    r = runner.invoke(foundry.cli, ["journal", "page", "list", "--journal", journal, "--full"])
+    assert r.exit_code == 0, r.output
+    assert "<p>orc</p>" in json.loads(r.output)[0]["text"]["content"]
+
+    r = runner.invoke(foundry.cli, ["journal", "list", "--json"])
+    entry = next(j for j in json.loads(r.output) if j["name"] == journal)
+    assert (entry["access"], entry["pages"], entry["categories"]) == ("none", 1, 1)

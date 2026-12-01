@@ -767,20 +767,20 @@ def _make_client() -> FoundryClient:
 
 
 _COMMAND_TREE = """\
-  actor list  [--json]
+  actor list  [--json | --full]
   actor show  [--name NAME]  [--json]
 
   compendium get UUID
 
-  journal list    [--json]
+  journal list    [--json | --full]
   journal upsert  --title NAME  [--folder FOLDER]  [--public]
   journal delete  --title NAME
 
-  journal category list    --journal NAME  [--json]
+  journal category list    --journal NAME  [--json | --full]
   journal category upsert  --journal NAME  --name NAME
   journal category delete  --journal NAME  --name NAME
 
-  journal page list    --journal NAME  [--json]
+  journal page list    --journal NAME  [--json | --full]
   journal page upsert  --journal NAME  --title NAME
                        [--category NAME]  [--level 1-6]  [--public]
                        [--before TITLE | --after TITLE]
@@ -795,6 +795,53 @@ _COMMAND_TREE = """\
   hexmap unlabel   HEX  --scene NAME
   hexmap list      --scene NAME  [--json]
 """
+
+
+# ── Compact JSON ───────────────────────────────────────────────────────────────
+# --json prints one summary per document; --full prints the raw Foundry
+# documents (large: page HTML, actor items, _stats).
+
+_ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
+
+
+def _access(doc: dict) -> str | None:
+    """Default (all players) ownership as a word; per-user grants are ignored."""
+    level = doc.get("ownership", {}).get("default")
+    return _ACCESS.get(level, level)
+
+
+def _actor_summary(a: dict) -> dict:
+    return {"id": a["_id"], "name": a["name"], "type": a.get("type"),
+            "folder": a.get("folder")}
+
+
+def _journal_summary(j: dict) -> dict:
+    return {"id": j["_id"], "name": j["name"], "folder": j.get("folder"),
+            "access": _access(j), "pages": len(j.get("pages", [])),
+            "categories": len(j.get("categories", []))}
+
+
+def _category_summary(c: dict) -> dict:
+    return {"id": c["_id"], "name": c["name"], "sort": c.get("sort")}
+
+
+def _page_summary(p: dict) -> dict:
+    return {"id": p["_id"], "name": p["name"], "type": p.get("type"),
+            "category": p.get("_category_name") or None,
+            "level": p.get("title", {}).get("level"), "access": _access(p),
+            "sort": p.get("sort")}
+
+
+def _echo_json(docs: list, summary, full: bool) -> None:
+    click.echo(json.dumps(docs if full else [summary(d) for d in docs], indent=2,
+                          ensure_ascii=False))
+
+
+_json_opt = click.option("--json", "as_json", is_flag=True,
+                         help="Print a compact JSON summary per document.")
+_full_opt = click.option("--full", is_flag=True,
+                         help="Print the raw Foundry documents as JSON instead "
+                              "(large; implies --json).")
 
 
 class _VerbatimEpilog(click.Group):
@@ -816,14 +863,18 @@ def actor():
 
 
 @actor.command("list")
-@click.option("--json", "as_json", is_flag=True)
-def actor_list(as_json: bool):
-    """List all actors."""
+@_json_opt
+@_full_opt
+def actor_list(as_json: bool, full: bool):
+    """List all actors.
+
+    --json fields: id, name, type, folder (id or null).
+    """
     client = _make_client()
     try:
         actors = client.get_actors()
-        if as_json:
-            click.echo(json.dumps(actors, indent=2))
+        if as_json or full:
+            _echo_json(actors, _actor_summary, full)
         else:
             if not actors:
                 click.echo("No actors.")
@@ -905,14 +956,19 @@ def journal():
 # ── journal list / upsert / delete ────────────────────────────────────────────
 
 @journal.command("list")
-@click.option("--json", "as_json", is_flag=True)
-def journal_list(as_json: bool):
-    """List all journal entries."""
+@_json_opt
+@_full_opt
+def journal_list(as_json: bool, full: bool):
+    """List all journal entries.
+
+    --json fields: id, name, folder (id or null), access (players' default:
+    none, limited, observer, owner), pages and categories (counts).
+    """
     client = _make_client()
     try:
         entries = client.get_journals()
-        if as_json:
-            click.echo(json.dumps(entries, indent=2))
+        if as_json or full:
+            _echo_json(entries, _journal_summary, full)
         else:
             if not entries:
                 click.echo("No journal entries.")
@@ -962,14 +1018,18 @@ def category():
 
 @category.command("list")
 @click.option("--journal", "journal_name", required=True)
-@click.option("--json", "as_json", is_flag=True)
-def category_list(journal_name: str, as_json: bool):
-    """List categories in a journal."""
+@_json_opt
+@_full_opt
+def category_list(journal_name: str, as_json: bool, full: bool):
+    """List categories in a journal.
+
+    --json fields: id, name, sort.
+    """
     client = _make_client()
     try:
         cats = client.category_list(journal_name)
-        if as_json:
-            click.echo(json.dumps(cats, indent=2))
+        if as_json or full:
+            _echo_json(cats, _category_summary, full)
         else:
             if not cats:
                 click.echo("No categories.")
@@ -1019,14 +1079,20 @@ def page():
 
 @page.command("list")
 @click.option("--journal", "journal_name", required=True)
-@click.option("--json", "as_json", is_flag=True)
-def page_list(journal_name: str, as_json: bool):
-    """List pages in a journal."""
+@_json_opt
+@_full_opt
+def page_list(journal_name: str, as_json: bool, full: bool):
+    """List pages in a journal.
+
+    --json fields: id, name, type, category (name or null), level (1-6),
+    access (players' default: inherit = follows the journal, none, limited,
+    observer, owner), sort. Page content is only in --full.
+    """
     client = _make_client()
     try:
         pages = client.page_list(journal_name)
-        if as_json:
-            click.echo(json.dumps(pages, indent=2))
+        if as_json or full:
+            _echo_json(pages, _page_summary, full)
         else:
             if not pages:
                 click.echo("No pages.")
@@ -1185,7 +1251,7 @@ _HEXMAP_HELP = """\
 
 class _WorkflowGroup(click.Group):
     """A group whose epilog is a verbatim workflow description. The MCP server
-    adds the same text to the description of every tool in the group."""
+    puts it in its instructions once and points each of the group's tools there."""
     def format_epilog(self, ctx, formatter):
         if self.epilog:
             formatter.write_paragraph()
@@ -1300,7 +1366,7 @@ def hexmap_numbers_cmd(scene_name: str, remove: bool):
               help="Re-place the label within its hex (default: the scene's label position).")
 def hexmap_label_cmd(hex_id: str, text: str | None, scene_name: str,
                      public: bool | None, pos: str | None):
-    """Create or update the label on one hex.
+    """Create or update the label on one hex. HEX is CCRR (0816 = column 08, row 16).
 
     \b
     Examples:
@@ -1325,7 +1391,7 @@ def hexmap_label_cmd(hex_id: str, text: str | None, scene_name: str,
 @click.argument("hex_id", metavar="HEX")
 @_scene_opt
 def hexmap_unlabel_cmd(hex_id: str, scene_name: str):
-    """Remove the label from one hex.
+    """Remove the label from one hex. HEX is CCRR (0816 = column 08, row 16).
 
     \b
     Example:

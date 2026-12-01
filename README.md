@@ -39,7 +39,7 @@ uv run python foundry.py [COMMAND] --help
 ### Actors
 
 ```
-foundry actor list [--json]
+foundry actor list [--json | --full]
 foundry actor show [--name NAME] [--json]
 ```
 
@@ -56,7 +56,7 @@ Prints one raw compendium document as JSON, embedded effects included. `UUID` is
 ### Journals
 
 ```
-foundry journal list [--json]
+foundry journal list [--json | --full]
 foundry journal upsert --title NAME [--folder FOLDER] [--public]
 foundry journal delete --title NAME
 ```
@@ -66,7 +66,7 @@ foundry journal delete --title NAME
 Categories are named tabs that group pages within a journal. Create them before assigning pages.
 
 ```
-foundry journal category list   --journal NAME [--json]
+foundry journal category list   --journal NAME [--json | --full]
 foundry journal category upsert --journal NAME --name NAME
 foundry journal category delete --journal NAME --name NAME
 ```
@@ -74,7 +74,7 @@ foundry journal category delete --journal NAME --name NAME
 ### Pages
 
 ```
-foundry journal page list    --journal NAME [--json]
+foundry journal page list    --journal NAME [--json | --full]
 foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME] [--level 1-6]
                              [--before TITLE | --after TITLE]
@@ -152,7 +152,7 @@ https://raw.githubusercontent.com/allardhoeve/foundry-cli/main/module/module.jso
 
 ## MCP server
 
-The MCP server exposes every CLI command as a tool, generated from the CLI itself, so the two can't drift apart. `foundry hexmap label` becomes `hexmap_label`, `foundry journal page upsert` becomes `journal_page_upsert`, and so on. Each tool's parameters are the command's arguments and options, its description is the command's help text (including the hex-map workflow), and calling it runs the command.
+The MCP server exposes every CLI command as a tool, generated from the CLI itself, so the two can't drift apart. `foundry hexmap label` becomes `hexmap_label`, `foundry journal page upsert` becomes `journal_page_upsert`, and so on. Each tool's parameters are the command's arguments and options, its description is the command's help text, and calling it runs the command. A group's workflow (the hex-map one) goes into the server instructions once instead of into every tool in the group.
 
 ```
 uv run python foundry_mcp.py

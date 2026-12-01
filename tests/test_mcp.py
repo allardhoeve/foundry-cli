@@ -53,10 +53,16 @@ def test_schemas_are_typed():
     assert (level["type"], level["minimum"], level["maximum"]) == ("integer", 1, 6)
 
 
-def test_hexmap_tools_carry_the_workflow():
-    assert "calibrate" in SPECS["hexmap_label"].description
-    assert "CCRR" in SPECS["hexmap_list"].description
-    assert "\b" not in SPECS["hexmap_label"].description
+def test_hexmap_workflow_is_in_the_instructions_once():
+    instructions = foundry_mcp.build_instructions()
+    assert instructions.count("One-time setup per scene") == 1
+    assert "## foundry hexmap workflow" in instructions
+    assert "\b" not in instructions
+    for name in ("hexmap_label", "hexmap_list"):
+        desc = SPECS[name].description
+        assert "One-time setup" not in desc
+        assert "'foundry hexmap workflow'" in desc
+    assert "CCRR" in SPECS["hexmap_label"].description
 
 
 def _call(tool: str, args: dict) -> tuple[bool, str, list[str]]:
@@ -97,3 +103,8 @@ def test_page_upsert_without_content_refuses(client, journal):
     ok, text, _ = _call("journal_page_upsert", {"journal": journal, "title": "Empty"})
     assert not ok
     assert "content" in text
+
+
+def test_list_tools_offer_full():
+    props = SPECS["journal_page_list"].input_schema()["properties"]
+    assert props["full"]["type"] == "boolean"

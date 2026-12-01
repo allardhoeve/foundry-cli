@@ -4,8 +4,9 @@
 Every CLI command becomes one MCP tool, so the two never drift apart: add a
 command to foundry.py and it is a tool here too. `foundry hexmap label`
 becomes `hexmap_label`; its arguments and options become the tool's
-parameters; its help text (plus its group's workflow, if any) becomes the
-tool's description. Calling a tool runs the command in a subprocess.
+parameters; its help text becomes the tool's description. A group's
+workflow (its epilog) goes into the server instructions once, and each tool
+in that group points there. Calling a tool runs the command in a subprocess.
 
 Generic handling:
   --json          always passed when the command has it; the result is JSON.
@@ -45,6 +46,22 @@ hex-map scenes. Each tool runs the matching `foundry` CLI command, so help
 texts show CLI syntax: `--scene Landel` is the `scene` parameter, and
 `foundry hexmap label 0816 "Wormden Keep"` is hexmap_label(hex="0816",
 text="Wormden Keep")."""
+
+
+def build_instructions(group: click.Group = foundry.cli) -> str:
+    """Server instructions: the overview plus each group's workflow, once."""
+    parts = [INSTRUCTIONS]
+
+    def walk(cmd: click.Command, path: list[str]):
+        if not isinstance(cmd, click.Group):
+            return
+        if path and cmd.epilog:
+            parts.append(f"## foundry {' '.join(path)} workflow\n\n{_clean_help(cmd.epilog)}")
+        for name, sub in cmd.commands.items():
+            walk(sub, path + [name])
+
+    walk(group, [])
+    return "\n\n".join(parts)
 
 _FORCED_FLAGS = {"as_json": "--json", "yes": "--yes"}
 
@@ -147,8 +164,9 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
 
     def walk(cmd: click.Command, path: list[str], workflows: list[str]):
         if isinstance(cmd, click.Group):
-            # The root group's epilog is the command overview; skip it.
-            flow = workflows + ([cmd.epilog] if path and cmd.epilog else [])
+            # The root group's epilog is the command overview; skip it. Other
+            # epilogs are workflows, which live in the server instructions.
+            flow = workflows + ([" ".join(path)] if path and cmd.epilog else [])
             for name, sub in cmd.commands.items():
                 walk(sub, path + [name], flow)
             return
@@ -163,7 +181,9 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
                 name=_param_name(p), param=p, schema=_schema(p),
                 required=bool(p.required) and not tri_state))
         spec.stdin = getattr(cmd.callback, "stdin_param", None) or getattr(cmd, "stdin_param", None)
-        parts = [_clean_help(cmd.help)] + [_clean_help(w) for w in workflows]
+        parts = [_clean_help(cmd.help)] + [
+            f"Workflow: see 'foundry {w} workflow' in the server instructions."
+            for w in workflows]
         spec.description = "\n\n".join(x for x in parts if x)
         specs.append(spec)
 
@@ -184,7 +204,7 @@ def run_tool(spec: ToolSpec, arguments: dict) -> tuple[bool, str]:
 
 def make_server() -> Server:
     specs = {s.name: s for s in build_specs()}
-    server = Server("foundry", instructions=INSTRUCTIONS)
+    server = Server("foundry", instructions=build_instructions())
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
@@ -200,7 +220,7 @@ def make_server() -> Server:
         if not ok:
             raise RuntimeError(out or f"foundry {' '.join(spec.path)} failed")
         if spec.json_output and out:
-            out = json.dumps(json.loads(out), indent=2)
+            out = json.dumps(json.loads(out), separators=(",", ":"), ensure_ascii=False)
         return [types.TextContent(type="text", text=out or "OK")]
 
     return server

@@ -32,20 +32,20 @@ Page ownership defaults to `INHERIT` (follows the parent journal). `--public` se
 ## Command structure
 
 ```
-foundry actor list [--json]
+foundry actor list [--json | --full]
 foundry actor show [--name NAME] [--json]   (read-only; Shadowdark attack inputs)
 
 foundry compendium get UUID                 (read-only; raw JSON)
 
-foundry journal list [--json]
+foundry journal list [--json | --full]
 foundry journal upsert  --title NAME [--folder FOLDER] [--public]
 foundry journal delete  --title NAME
 
-foundry journal category list   --journal NAME [--json]
+foundry journal category list   --journal NAME [--json | --full]
 foundry journal category upsert --journal NAME --name NAME
 foundry journal category delete --journal NAME --name NAME
 
-foundry journal page list    --journal NAME [--json]
+foundry journal page list    --journal NAME [--json | --full]
 foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME] [--level 1-6]
                              [--before TITLE | --after TITLE]
@@ -84,7 +84,8 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`h
 ## `page list` output
 
 Default: table with columns `TITLE`, `CATEGORY`, `LEVEL`, `TYPE`.
-`--json`: raw array of page objects.
+`--json`: compact summary per page (`id`, `name`, `type`, `category`, `level`, `access`, `sort`).
+`--full`: raw array of Foundry page documents, including HTML. The other list commands follow the same pattern.
 
 ## Conventions (not enforced by the tool)
 
