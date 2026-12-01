@@ -2,7 +2,7 @@ import click
 import pytest
 
 from foundry_cli import actor
-from foundry_cli.actor import _ability_mod, _attack_inputs
+from foundry_cli.systems.shadowdark.actor import ability_mod, attack_inputs
 
 
 def _change(key, value, type_="add"):
@@ -43,27 +43,27 @@ ACTOR = {
 
 
 def test_ability_mod_clamped():
-    assert _ability_mod(15) == 2
-    assert _ability_mod(9) == -1
-    assert _ability_mod(3) == -4
-    assert _ability_mod(20) == 4
+    assert ability_mod(15) == 2
+    assert ability_mod(9) == -1
+    assert ability_mod(3) == -4
+    assert ability_mod(20) == 4
 
 
 def test_abilities_and_level():
-    r = _attack_inputs(ACTOR)
+    r = attack_inputs(ACTOR)
     assert r["level"] == 2
     assert r["abilities"]["str"] == {"value": 15, "mod": 2}
     assert r["abilities"]["cha"] == {"value": 4, "mod": -3}
 
 
 def test_weapon_attack_bonuses_only_nonzero():
-    w = _attack_inputs(ACTOR)["weapons"]
+    w = attack_inputs(ACTOR)["weapons"]
     assert w == [{"name": "Longsword", "type": "melee", "range": "close",
                   "equipped": True, "bonuses": {"attackBonus": 1}}]
 
 
 def test_effects_filtered_with_source():
-    effects = _attack_inputs(ACTOR)["effects"]
+    effects = attack_inputs(ACTOR)["effects"]
     keys = [e["key"] for e in effects]
     assert "system.slots" not in keys
     mighty = [e for e in effects if e["source"] == "Mighty"]
@@ -72,21 +72,21 @@ def test_effects_filtered_with_source():
 
 
 def test_actor_level_effect_disabled():
-    e = next(e for e in _attack_inputs(ACTOR)["effects"] if e["effect"] == "Rat disease")
+    e = next(e for e in attack_inputs(ACTOR)["effects"] if e["effect"] == "Rat disease")
     assert e["sourceType"] == "Actor"
     assert e["type"] == "subtract"
     assert e["disabled"] is True
 
 
 def test_transfer_flag():
-    effects = {e["effect"]: e for e in _attack_inputs(ACTOR)["effects"]}
+    effects = {e["effect"]: e for e in attack_inputs(ACTOR)["effects"]}
     assert effects["Weapon Attack Bonus"]["transfer"] is False
     assert effects["Mighty"]["transfer"] is True       # missing transfer defaults to true
     assert effects["Rat disease"]["transfer"] is True  # actor effects always apply to the actor
 
 
 def test_legacy_changes_layout():
-    e = next(e for e in _attack_inputs(ACTOR)["effects"] if e["effect"] == "Legacy")
+    e = next(e for e in attack_inputs(ACTOR)["effects"] if e["effect"] == "Legacy")
     assert e["key"] == "system.roll.ranged.bonus.all"
     assert e["type"] == 2
 
