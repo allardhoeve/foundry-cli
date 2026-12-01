@@ -8,22 +8,16 @@ companion module in module/src/hexmap.js relies on the same flags.
 
 import click
 
+from foundry_cli import scene as scenes
 from foundry_cli.commands import Arg, WorkflowGroup, read_command, write_command
 from foundry_cli.documents import Documents
-from foundry_cli.hexmap import hexgrid, hexstyle
+from foundry_cli.hexmap import hexgrid, textbox
 
 
 
 def find_scene(docs: Documents, name: str) -> dict:
-    scenes = docs.get("Scene")
-    matches = [s for s in scenes if s["name"] == name]
-    if not matches:
-        names = ", ".join(sorted(s["name"] for s in scenes)) or "(none)"
-        raise click.ClickException(f"Scene '{name}' not found. Scenes: {names}")
-    if len(matches) > 1:
-        raise click.ClickException(
-            f"{len(matches)} scenes are named '{name}'; rename one so the name is unique")
-    scene = matches[0]
+    """The scene with this exact name; fails unless it has a hex grid."""
+    scene = scenes.find(docs, name)
     grid_type = scene.get("grid", {}).get("type")
     try:
         hexgrid.orientation_for(grid_type)
@@ -75,7 +69,7 @@ def _boxed_drawing(docs: Documents, scene: dict, kind: str, hex_id: str, text: s
     readable in unexplored areas. `hidden` still keeps GM-only labels
     from players."""
     return (_drawing_base(docs, scene, kind, hex_id)
-            | hexstyle.boxed_text(text, x, y, style)
+            | textbox.boxed_text(text, x, y, style)
             | {"hidden": hidden, "interface": True})
 
 
@@ -96,7 +90,7 @@ def init(docs: Documents, scene_name: str, size: tuple[int, int], shifted: str) 
                 for d in drawings(scene, "anchor")}
     stale = [d["_id"] for h, d in existing.items() if h not in wanted_ids]
     if stale:
-        docs.delete("Drawing", stale, parent=f"Scene.{scene['_id']}")
+        docs.delete("Drawing", stale, parent=scenes.uuid(scene))
 
     w, h = hexgrid.hex_dims(grid["size"], orientation)
     rx, ry, rw, rh = hexgrid.scene_rect(scene["width"], scene["height"],
@@ -118,7 +112,7 @@ def init(docs: Documents, scene_name: str, size: tuple[int, int], shifted: str) 
             "textAlpha": 1, "hidden": True,
         })
     if new:
-        docs.create("Drawing", new, parent=f"Scene.{scene['_id']}")
+        docs.create("Drawing", new, parent=scenes.uuid(scene))
 
     cfg = dict(_hexmap_cfg(scene))
     cfg.update({"size": [cols, rows], "shifted": shifted})
@@ -176,7 +170,7 @@ def numbers(docs: Documents, scene_name: str, remove: bool = False) -> int:
     scene = find_scene(docs, scene_name)
     old = [d["_id"] for d in drawings(scene, "number")]
     if old:
-        docs.delete("Drawing", old, parent=f"Scene.{scene['_id']}")
+        docs.delete("Drawing", old, parent=scenes.uuid(scene))
     if remove:
         return 0
     cfg = _require_calibration(docs, scene)
@@ -187,8 +181,8 @@ def numbers(docs: Documents, scene_name: str, remove: bool = False) -> int:
             x, y = hexgrid.number_point(cal, c, r)
             hex_id = hexgrid.fmt_hex(c, r)
             data.append(_boxed_drawing(docs, scene, "number", hex_id, hex_id, x, y,
-                                            hexstyle.NUMBER_STYLE, hidden=False))
-    docs.create("Drawing", data, parent=f"Scene.{scene['_id']}")
+                                            textbox.NUMBER_STYLE, hidden=False))
+    docs.create("Drawing", data, parent=scenes.uuid(scene))
     return len(data)
 
 
@@ -215,11 +209,11 @@ def label(docs: Documents, scene_name: str, hex_str: str, text: str | None,
             # Re-box around the label's current centre (which may have been
             # dragged by hand), or around the requested position.
             x, y = (hexgrid.label_point(cal, col, row, pos) if pos is not None
-                    else hexstyle.box_centre(d))
-            box = hexstyle.boxed_text(text if text is not None else d.get("text", ""),
-                                      x, y, hexstyle.LABEL_STYLE)
+                    else textbox.box_centre(d))
+            box = textbox.boxed_text(text if text is not None else d.get("text", ""),
+                                      x, y, textbox.LABEL_STYLE)
             update |= {k: box[k] for k in ("x", "y", "shape", "text")}
-        docs.update("Drawing", [update], parent=f"Scene.{scene['_id']}")
+        docs.update("Drawing", [update], parent=scenes.uuid(scene))
         return d | update | {"_hex": hex_id, "_created": False}
 
     if text is None:
@@ -228,8 +222,8 @@ def label(docs: Documents, scene_name: str, hex_str: str, text: str | None,
             f'  foundry hexmap label {hex_id} "POI name" --scene "{scene_name}"')
     x, y = hexgrid.label_point(cal, col, row, pos or cfg["label_pos"])
     data = _boxed_drawing(docs, scene, "label", hex_id, text, x, y,
-                               hexstyle.LABEL_STYLE, hidden=not public)
-    [label] = docs.create("Drawing", [data], parent=f"Scene.{scene['_id']}")
+                               textbox.LABEL_STYLE, hidden=not public)
+    [label] = docs.create("Drawing", [data], parent=scenes.uuid(scene))
     return label | {"_hex": hex_id, "_created": True}
 
 
@@ -251,7 +245,7 @@ def unlabel(docs: Documents, scene_name: str, hex_str: str) -> bool:
            if d["flags"]["world"]["hexmap"]["hex"] == hex_id]
     if not ids:
         return False
-    docs.delete("Drawing", ids, parent=f"Scene.{scene['_id']}")
+    docs.delete("Drawing", ids, parent=scenes.uuid(scene))
     return True
 
 

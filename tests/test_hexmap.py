@@ -6,8 +6,9 @@ import click
 import pytest
 
 from foundry_cli import hexmap
+from foundry_cli import scene as scenes
 from foundry_cli.hexmap import hexgrid as hg
-from foundry_cli.hexmap import hexstyle
+from foundry_cli.hexmap import textbox
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def _drag_anchors(client, scene_name, true_cal, size=(10, 17)):
         updates.append({"_id": d["_id"],
                         "x": round(x - d["shape"]["width"] / 2),
                         "y": round(y - d["shape"]["height"] / 2)})
-    client.update("Drawing", updates, parent=f"Scene.{s['_id']}")
+    client.update("Drawing", updates, parent=scenes.uuid(s))
 
 
 TRUE = {"orientation": "rows", "shifted": "even", "col_step": 217.0,
@@ -99,7 +100,7 @@ def test_label_lifecycle(client, scene):
 
     # Box visibly centred on the label point of 0507, in the label style.
     x, y = hg.label_point(TRUE, 5, 7, "bottom")
-    assert hexstyle.box_centre(d) == pytest.approx((x, y), abs=1)
+    assert textbox.box_centre(d) == pytest.approx((x, y), abs=1)
     assert d["fontFamily"] == "JSL Blackletter"
 
     hexmap.label(client, scene, "0507", None, True, None)
@@ -120,20 +121,20 @@ def test_label_keeps_manual_position(client, scene):
     _setup(client, scene)
     d = hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
     s = hexmap.find_scene(client, scene)
-    client.update("Drawing", [{"_id": d["_id"], "x": 5, "y": 6}], parent=f"Scene.{s['_id']}")
-    dragged = hexstyle.box_centre(d | {"x": 5, "y": 6})
+    client.update("Drawing", [{"_id": d["_id"], "x": 5, "y": 6}], parent=scenes.uuid(s))
+    dragged = textbox.box_centre(d | {"x": 5, "y": 6})
     hexmap.label(client, scene, "0507", "Wormden", None, None)
     [moved] = hexmap.drawings(hexmap.find_scene(client, scene), "label")
     # New text, narrower box, same visible centre as where it was dragged.
     assert moved["shape"]["width"] < d["shape"]["width"]
-    assert hexstyle.box_centre(moved) == pytest.approx(dragged, abs=1)
+    assert textbox.box_centre(moved) == pytest.approx(dragged, abs=1)
 
 
 def test_label_update_moves_old_label_above_fog(client, scene):
     _setup(client, scene)
     d = hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
     s = hexmap.find_scene(client, scene)
-    client.update("Drawing", [{"_id": d["_id"], "interface": False}], parent=f"Scene.{s['_id']}")
+    client.update("Drawing", [{"_id": d["_id"], "interface": False}], parent=scenes.uuid(s))
     hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
     [l] = hexmap.drawings(hexmap.find_scene(client, scene), "label")
     assert l["interface"] is True

@@ -26,7 +26,7 @@ The core, each layer building on the one before:
 - `commands.py`: `read_command` / `write_command`, the one CLI seam. They hand each command a `Documents` as its first argument.
 - `cli.py`: the root click group; it registers each feature's group
 
-The features are `actor.py`, `compendium.py`, `journal.py` and `hexmap/`. Each holds its operations as plain functions taking a `Documents` (`journal.page_upsert(docs, ...)`), its summaries, and its click `group` with the commands, which only forward to the operations. Features import the core, never the other way round. Game-system knowledge lives apart from Foundry knowledge, in `systems/` (`systems/shadowdark/actor.py`).
+The features are `actor.py`, `compendium.py`, `journal.py` and `hexmap/`. `scene.py` holds what is true of any scene (finding one by name, its uuid); `hexmap/` is the hex-map workflow on top of it, with the hex geometry in `hexgrid.py` and text measuring in `textbox.py`. Each holds its operations as plain functions taking a `Documents` (`journal.page_upsert(docs, ...)`), its summaries, and its click `group` with the commands, which only forward to the operations. Features import the core, never the other way round. Game-system knowledge lives apart from Foundry knowledge, in `systems/` (`systems/shadowdark/actor.py`).
 
 A leading underscore means internal to its module, nothing else. Anything another module or a test imports gets a plain name.
 
@@ -87,7 +87,7 @@ Every write command takes `--dry-run`: it shows what would change and writes not
 
 `foundry hexmap` draws labels, hex numbers and calibration anchors as Drawings tagged `flags.world.hexmap.kind` = `label` | `number` | `anchor`. The Foundry module in `module/` (released separately via `module-v*` tags) relies on that flag to toggle labels and numbers per user. Change the flag on one side and you must change it on the other: `foundry_cli/hexmap/` and `module/src/hexmap.js`.
 
-Text boxes are sized by measuring with the Shadowdark submodule's font files (`foundry_cli/hexmap/hexstyle.py`, Pillow). There is one style on purpose (bold, readable zoomed out); don't add presets without asking.
+Text boxes are sized by measuring with the Shadowdark submodule's font files (`foundry_cli/hexmap/textbox.py`, Pillow). There is one style on purpose (bold, readable zoomed out); don't add presets without asking.
 
 ## Images: `visualize.py`
 

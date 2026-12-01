@@ -1,4 +1,5 @@
-"""Label and hex-number styles for hexmap Drawings.
+"""Text boxes for Drawings: measure text, size its box, and the label and
+hex-number styles hexmap uses.
 
 Foundry draws a Drawing's text centred in its shape's bounding box, but never
 sizes the box: width and height are stored on the document, and text that
