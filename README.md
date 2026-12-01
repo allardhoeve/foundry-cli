@@ -95,7 +95,9 @@ foundry journal page delete  --journal NAME --title NAME
 
 **`--public`** — sets OBSERVER ownership so players can see the entry/page. Default is INHERIT (follows the parent journal).
 
-All upsert operations are **idempotent** — matched by name, safe to re-run.
+All upsert operations are **idempotent** — matched by name, safe to re-run. An update that would change nothing is not sent and reports `unchanged`.
+
+Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the `--json` list format. Deletes do not ask for confirmation.
 
 ### Example workflow
 
@@ -171,7 +173,7 @@ Register in an MCP client config:
 }
 ```
 
-List commands always return JSON, and delete commands skip their confirmation prompt. `journal_page_reorder` takes the titles as a `titles` parameter, one per line.
+List commands always return compact JSON (set `full` for the raw documents), and every write tool takes `dry_run`. `journal_page_reorder` takes the titles as a `titles` parameter, one per line.
 
 ## Testing
 

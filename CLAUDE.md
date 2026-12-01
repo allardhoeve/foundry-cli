@@ -58,7 +58,9 @@ foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
                              (see `foundry hexmap --help` for the workflow)
 ```
 
-All upsert operations are idempotent — safe to re-run. Entities are matched by name.
+All upsert operations are idempotent — safe to re-run. Entities are matched by name. An update that would change nothing is not sent and reports `unchanged`.
+
+Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the `--json` list format. Deletes do not ask for confirmation.
 
 ## MCP server
 

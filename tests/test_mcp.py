@@ -40,7 +40,8 @@ def test_parameters_map_back_to_cli():
 
 def test_forced_flags_and_stdin():
     assert SPECS["hexmap_list"].argv({"scene": "X"})[0][-1] == "--json"
-    assert SPECS["journal_delete"].argv({"title": "X"})[0][-1] == "--yes"
+    assert SPECS["journal_delete"].argv({"title": "X"})[0] == ["journal", "delete", "--title", "X"]
+    assert SPECS["journal_delete"].input_schema()["properties"]["dry_run"]["type"] == "boolean"
     args, stdin = SPECS["journal_page_reorder"].argv({"journal": "J", "titles": "A\nB"})
     assert stdin == "A\nB" and "titles" not in " ".join(args)
 

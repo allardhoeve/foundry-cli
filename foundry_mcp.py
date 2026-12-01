@@ -10,7 +10,6 @@ in that group points there. Calling a tool runs the command in a subprocess.
 
 Generic handling:
   --json          always passed when the command has it; the result is JSON.
-  --yes           (delete confirmations) always passed.
   --flag/--other  boolean switches with no default become an optional boolean.
   stdin           commands with a `stdin_param` attribute get that parameter,
                   and its value is piped to the command.
@@ -63,7 +62,7 @@ def build_instructions(group: click.Group = foundry.cli) -> str:
     walk(group, [])
     return "\n\n".join(parts)
 
-_FORCED_FLAGS = {"as_json": "--json", "yes": "--yes"}
+_FORCED_FLAGS = {"as_json": "--json"}
 
 
 @dataclass

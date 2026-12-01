@@ -8,6 +8,7 @@ Credentials are loaded from .env (or env vars):
 """
 
 import base64
+import functools
 import json
 import os
 import random
@@ -119,6 +120,44 @@ def _attack_inputs(actor: dict) -> dict:
     }
 
 
+# ── Change descriptions ────────────────────────────────────────────────────────
+# Every write goes through FoundryClient._emit, which describes it against the
+# documents read so far: what --dry-run prints, and what writes report.
+
+_MISSING = object()
+_ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
+_KIND = {"JournalEntry": "journal", "JournalEntryPage": "page",
+         "JournalEntryCategory": "category", "Drawing": "drawing",
+         "Scene": "scene", "Folder": "folder"}
+_EMBEDDED = ("pages", "categories", "drawings")
+_COLLAPSE = 5   # more documents than this in one write: one summary line
+
+
+def _flatten(d: dict, prefix: str = "") -> dict:
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict) and v:
+            out |= _flatten(v, f"{prefix}{k}.")
+        else:
+            out[f"{prefix}{k}"] = v
+    return out
+
+
+def _lookup(doc: dict, path: str):
+    for part in path.split("."):
+        if not isinstance(doc, dict) or part not in doc:
+            return _MISSING
+        doc = doc[part]
+    return doc
+
+
+def _merge(a: dict, b: dict) -> dict:
+    out = dict(a)
+    for k, v in b.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 # ── Foundry client ─────────────────────────────────────────────────────────────
 
 class FoundryClient:
@@ -128,6 +167,12 @@ class FoundryClient:
         self._world = cfg["world"]
         self._gm_user = cfg["gm_user"]
         self._gm_password = cfg["gm_password"]
+
+        # dry_run: describe writes in self.changes but do not send them.
+        self.dry_run = False
+        self.changes: list[str] = []
+        self._known: dict[str, dict] = {}   # documents read so far, by id
+        self._connected = False
 
         self._http = requests.Session()
         if self._basic[0]:
@@ -221,11 +266,126 @@ class FoundryClient:
         self._socket_connect(self._sio)
         if not self._ready.wait(timeout=10):
             raise click.ClickException("Socket.io connection timed out")
+        self._connected = True
 
     def disconnect(self):
-        self._sio.disconnect()
+        if self._connected:
+            self._sio.disconnect()
+            self._connected = False
 
     def _emit(self, payload: dict) -> dict:
+        """Send one modifyDocument request. Writes are described in
+        self.changes first; updates that change nothing are not sent, and
+        with dry_run no write is sent."""
+        action = payload.get("action")
+        if action not in ("create", "update", "delete"):
+            return self._send(payload)
+        op = payload["operation"]
+        if action == "update":
+            given = op["updates"]
+            op["updates"] = [u for u in given if self._changed_paths(u) != []]
+            if not op["updates"]:
+                if len(given) == 1:
+                    kind = _KIND.get(payload["type"], payload["type"])
+                    doc = self._known[given[0]["_id"]]
+                    self.changes.append(f"unchanged {kind} {self._name(doc)} ({doc['_id']})")
+                return {"result": [self._known[u["_id"]] for u in given]}
+        self.changes += self._describe(payload["type"], action, op)
+        if self.dry_run:
+            if action == "create":
+                return {"result": [d | {"_id": "(new)"} for d in op["data"]]}
+            if action == "delete":
+                return {"result": op["ids"]}
+            return {"result": [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]}
+        r = self._send(payload)
+        if action == "update":
+            # Foundry returns only the diff; report the whole resulting document.
+            r["result"] = [_merge(self._known.get(u["_id"], {}), u) for u in op["updates"]]
+            for doc in r["result"]:
+                if doc["_id"] in self._known:
+                    self._known[doc["_id"]] = doc
+        return r
+
+    def _remember(self, docs: list) -> None:
+        for d in docs:
+            if isinstance(d, dict) and "_id" in d:
+                self._known[d["_id"]] = d
+                for key in _EMBEDDED:
+                    self._remember(d.get(key) or [])
+
+    def _changed_paths(self, update: dict) -> list[str] | None:
+        """Paths an update would change; None if the document was never read."""
+        before = self._known.get(update["_id"])
+        if before is None:
+            return None
+        return [k for k, v in _flatten({k: v for k, v in update.items() if k != "_id"}).items()
+                if _lookup(before, k) != v]
+
+    def _name(self, doc: dict) -> str:
+        hm = doc.get("flags", {}).get("world", {}).get("hexmap", {})
+        if "name" in doc:
+            return f'"{doc["name"]}"'
+        if hm:
+            return f"{hm.get('kind')} {hm.get('hex')}"
+        return doc.get("_id", "?")
+
+    def _value(self, path: str, v) -> str:
+        if v is _MISSING:
+            return "unset"
+        if path == "ownership.default":
+            return _ACCESS.get(v, str(v))
+        if isinstance(v, str) and v in self._known and "name" in self._known[v]:
+            return f'"{self._known[v]["name"]}"'
+        text = json.dumps(v, ensure_ascii=False)
+        return text if len(text) <= 40 else text[:37] + "..."
+
+    def _diff(self, update: dict) -> str:
+        before = self._known.get(update["_id"])
+        if before is None:
+            return "(not read before; fields: " + ", ".join(
+                k for k in _flatten(update) if k != "_id") + ")"
+        parts = []
+        for path in self._changed_paths(update):
+            old, new = _lookup(before, path), _lookup(update, path)
+            label = "access" if path == "ownership.default" else path
+            if any(isinstance(x, str) and len(x) > 40 for x in (old, new)):
+                n_old = len(old) if isinstance(old, str) else 0
+                parts.append(f"{label} changed ({n_old} -> {len(new)} chars)")
+            else:
+                parts.append(f"{label} {self._value(path, old)} -> {self._value(path, new)}")
+        return ", ".join(parts)
+
+    def _describe(self, doc_type: str, action: str, op: dict) -> list[str]:
+        kind = _KIND.get(doc_type, doc_type)
+        verb = ("would " + action) if self.dry_run else {"create": "created",
+                                                         "update": "updated",
+                                                         "delete": "deleted"}[action]
+        if action == "create":
+            docs = op["data"]
+        elif action == "delete":
+            docs = [self._known.get(i, {"_id": i}) for i in op["ids"]]
+        else:
+            docs = op["updates"]
+        if len(docs) > _COLLAPSE:
+            if action == "update":
+                paths = sorted({p for u in docs for p in (self._changed_paths(u) or [])})
+                return [f"{verb} {len(docs)} {kind}s: {', '.join(paths)}"]
+            names = [self._name(d) for d in docs]
+            return [f"{verb} {len(docs)} {kind}s: {names[0]} ... {names[-1]}"]
+        lines = []
+        for d in docs:
+            if action == "create":
+                lines.append(f"{verb} {kind} {self._name(d)}")
+            elif action == "delete":
+                lines.append(f"{verb} {kind} {self._name(d)} ({d['_id']})")
+            else:
+                name = self._name(self._known.get(d["_id"], d))
+                lines.append(f"{verb} {kind} {name} ({d['_id']}): {self._diff(d)}")
+        return lines
+
+    def _send(self, payload: dict) -> dict:
+        if not self._connected:
+            self.connect()
         result: list = [None]
         done = threading.Event()
 
@@ -250,7 +410,9 @@ class FoundryClient:
             "action": "get",
             "operation": operation,
         })
-        return r.get("result", [])
+        docs = r.get("result", [])
+        self._remember(docs)
+        return docs
 
     def _find_journal(self, name: str) -> dict:
         for j in self._get("JournalEntry"):
@@ -479,7 +641,10 @@ class FoundryClient:
                 "operation": {"updates": sort_updates, "parentUuid": parent_uuid},
             })
 
-        return r["result"][0]
+        page = dict(r["result"][0])
+        cat_map = {c["_id"]: c["name"] for c in j.get("categories", [])}
+        page["_category_name"] = cat_map.get(page.get("category"), "")
+        return page
 
     def page_reorder(self, journal_name: str, titles: list[str]) -> int:
         j = self._find_journal(journal_name)
@@ -766,6 +931,33 @@ def _make_client() -> FoundryClient:
     return client
 
 
+def _write_command(f):
+    """Decorator for commands that write to Foundry; put it right above the def.
+
+    Adds --dry-run and calls the command with a client as its first argument.
+    Afterwards it prints each change the client made, or would have made on a
+    dry run. On a real run it then prints what the command returned: a dict
+    as a `state {...}` line, a str as it is. Commands never look at --dry-run:
+    the client sends no writes on a dry run.
+    """
+    @functools.wraps(f)
+    def wrapper(*args, dry_run: bool, **kwargs):
+        client = FoundryClient(_load_config())   # connects on first use
+        client.dry_run = dry_run
+        try:
+            result = f(client, *args, **kwargs)
+        finally:
+            client.disconnect()
+        for line in client.changes or ["no changes"]:
+            click.echo(line)
+        if result is not None and not dry_run:
+            click.echo(f"state {json.dumps(result, ensure_ascii=False)}"
+                       if isinstance(result, dict) else result)
+
+    return click.option("--dry-run", is_flag=True,
+                        help="Print what would change and write nothing.")(wrapper)
+
+
 _COMMAND_TREE = """\
   actor list  [--json | --full]
   actor show  [--name NAME]  [--json]
@@ -794,15 +986,14 @@ _COMMAND_TREE = """\
   hexmap label     HEX [TEXT]  --scene NAME  [--public | --hidden]  [--pos POS]
   hexmap unlabel   HEX  --scene NAME
   hexmap list      --scene NAME  [--json]
+
+  Every write command takes --dry-run: print what would change, write nothing.
 """
 
 
 # ── Compact JSON ───────────────────────────────────────────────────────────────
 # --json prints one summary per document; --full prints the raw Foundry
 # documents (large: page HTML, actor items, _stats).
-
-_ACCESS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
-
 
 def _access(doc: dict) -> str | None:
     """Default (all players) ownership as a word; per-user grants are ignored."""
@@ -983,30 +1174,22 @@ def journal_list(as_json: bool, full: bool):
 @click.option("--title", required=True, help="Journal entry name")
 @click.option("--folder", default=None, help="Folder (created if absent)")
 @click.option("--public", is_flag=True, help="Set OBSERVER ownership")
-def journal_upsert_cmd(title: str, folder: str | None, public: bool):
-    """Create or update a journal entry."""
-    client = _make_client()
-    try:
-        result = client.journal_upsert(title, folder=folder, public=public)
-        click.echo(f"OK  {result['name']}  ({result['_id']})")
-    finally:
-        client.disconnect()
+@_write_command
+def journal_upsert_cmd(client: FoundryClient, title: str, folder: str | None, public: bool):
+    """Create or update a journal entry.
+
+    Prints each change, then the resulting state (fields as in journal list --json).
+    """
+    return _journal_summary(client.journal_upsert(title, folder=folder, public=public))
 
 
 @journal.command("delete")
 @click.option("--title", required=True, help="Exact journal entry name")
-@click.confirmation_option(prompt="Delete this journal entry?")
-def journal_delete_cmd(title: str):
-    """Delete a journal entry."""
-    client = _make_client()
-    try:
-        if client.journal_delete(title):
-            click.echo(f"Deleted: {title}")
-        else:
-            click.echo(f"Not found: {title}", err=True)
-            sys.exit(1)
-    finally:
-        client.disconnect()
+@_write_command
+def journal_delete_cmd(client: FoundryClient, title: str):
+    """Delete a journal entry and all its pages. No confirmation: use --dry-run to check."""
+    if not client.journal_delete(title):
+        raise click.ClickException(f"Not found: {title}")
 
 
 # ── journal category ──────────────────────────────────────────────────────────
@@ -1043,31 +1226,23 @@ def category_list(journal_name: str, as_json: bool, full: bool):
 @category.command("upsert")
 @click.option("--journal", "journal_name", required=True)
 @click.option("--name", required=True, help="Category name")
-def category_upsert_cmd(journal_name: str, name: str):
-    """Create a category (idempotent)."""
-    client = _make_client()
-    try:
-        result = client.category_upsert(journal_name, name)
-        click.echo(f"OK  {result['name']}  ({result['_id']})")
-    finally:
-        client.disconnect()
+@_write_command
+def category_upsert_cmd(client: FoundryClient, journal_name: str, name: str):
+    """Create a category (idempotent).
+
+    Prints each change, then the resulting state (fields as in category list --json).
+    """
+    return _category_summary(client.category_upsert(journal_name, name))
 
 
 @category.command("delete")
 @click.option("--journal", "journal_name", required=True)
 @click.option("--name", required=True, help="Category name")
-@click.confirmation_option(prompt="Delete this category?")
-def category_delete_cmd(journal_name: str, name: str):
-    """Delete a category."""
-    client = _make_client()
-    try:
-        if client.category_delete(journal_name, name):
-            click.echo(f"Deleted: {name}")
-        else:
-            click.echo(f"Not found: {name}", err=True)
-            sys.exit(1)
-    finally:
-        client.disconnect()
+@_write_command
+def category_delete_cmd(client: FoundryClient, journal_name: str, name: str):
+    """Delete a category. No confirmation: use --dry-run to check."""
+    if not client.category_delete(journal_name, name):
+        raise click.ClickException(f"Not found: {name}")
 
 
 # ── journal page ──────────────────────────────────────────────────────────────
@@ -1124,8 +1299,10 @@ def page_list(journal_name: str, as_json: bool, full: bool):
               help="Insert after this page (reindexes category)")
 @click.option("--content-file", type=click.Path(exists=True), default=None,
               help="Path to HTML file")
-def page_upsert_cmd(journal_name: str, title: str, category_name: str | None,
-                    level: int, public: bool, before: str | None, after: str | None,
+@_write_command
+def page_upsert_cmd(client: FoundryClient, journal_name: str, title: str,
+                    category_name: str | None, level: int, public: bool,
+                    before: str | None, after: str | None,
                     content: str | None, content_file: str | None):
     """Create or update a journal page.
 
@@ -1133,6 +1310,7 @@ def page_upsert_cmd(journal_name: str, title: str, category_name: str | None,
     HTML content is read from --content, --content-file, or stdin.
     --category must name an existing category (use category upsert first).
     --before/--after reindex all pages in the category around the target.
+    Prints each change, then the resulting state (fields as in page list --json).
     """
     if before and after:
         raise click.UsageError("Use --before or --after, not both")
@@ -1146,35 +1324,24 @@ def page_upsert_cmd(journal_name: str, title: str, category_name: str | None,
             raise click.UsageError(
                 "Provide --content, --content-file, or pipe HTML to stdin")
 
-    client = _make_client()
-    try:
-        result = client.page_upsert(journal_name, title, category_name, level, public, content,
-                                    before=before, after=after)
-        click.echo(f"OK  {result['name']}  ({result['_id']})")
-    finally:
-        client.disconnect()
+    return _page_summary(client.page_upsert(journal_name, title, category_name, level,
+                                            public, content, before=before, after=after))
 
 
 @page.command("delete")
 @click.option("--journal", "journal_name", required=True)
 @click.option("--title", required=True, help="Exact page name")
-@click.confirmation_option(prompt="Delete this page?")
-def page_delete_cmd(journal_name: str, title: str):
-    """Delete a journal page."""
-    client = _make_client()
-    try:
-        if client.page_delete(journal_name, title):
-            click.echo(f"Deleted: {title}")
-        else:
-            click.echo(f"Not found: {title}", err=True)
-            sys.exit(1)
-    finally:
-        client.disconnect()
+@_write_command
+def page_delete_cmd(client: FoundryClient, journal_name: str, title: str):
+    """Delete a journal page. No confirmation: use --dry-run to check."""
+    if not client.page_delete(journal_name, title):
+        raise click.ClickException(f"Not found: {title}")
 
 
 @page.command("reorder")
 @click.option("--journal", "journal_name", required=True)
-def page_reorder_cmd(journal_name: str):
+@_write_command
+def page_reorder_cmd(client: FoundryClient, journal_name: str):
     """Set page sort order from stdin (one title per line).
 
     \b
@@ -1186,12 +1353,7 @@ def page_reorder_cmd(journal_name: str):
     titles = [line.strip() for line in sys.stdin if line.strip()]
     if not titles:
         raise click.UsageError("No titles provided")
-    client = _make_client()
-    try:
-        n = client.page_reorder(journal_name, titles)
-        click.echo(f"Reordered {n} pages.")
-    finally:
-        client.disconnect()
+    client.page_reorder(journal_name, titles)
 
 
 # Commands that read their main input from stdin tell the MCP server how to
@@ -1275,7 +1437,8 @@ def hexmap():
 @click.option("--shifted", type=click.Choice(["even", "odd"]), default="even",
               show_default=True,
               help="Which rows (pointy-top) or columns (flat-top) are pushed half a hex.")
-def hexmap_init_cmd(scene_name: str, size: str, shifted: str):
+@_write_command
+def hexmap_init_cmd(client: FoundryClient, scene_name: str, size: str, shifted: str):
     """Place the two anchor hexagons used for calibration.
 
     \b
@@ -1288,23 +1451,20 @@ def hexmap_init_cmd(scene_name: str, size: str, shifted: str):
         cols_rows = hexgrid.parse_size(size)
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="--size") from None
-    client = _make_client()
-    try:
-        anchors = client.hexmap_init(scene_name, cols_rows, shifted)
-        hexes = sorted(d["flags"]["world"]["hexmap"]["hex"] for d in anchors)
-        click.echo(f"Anchors on '{scene_name}': {', '.join(hexes)} (GM-only, magenta).")
-        click.echo("Next: in Foundry, drag each anchor so its outline sits exactly on the")
-        click.echo("printed hex with that number, then run:")
-        click.echo(f'  foundry hexmap calibrate --scene "{scene_name}"')
-    finally:
-        client.disconnect()
+    anchors = client.hexmap_init(scene_name, cols_rows, shifted)
+    hexes = sorted(d["flags"]["world"]["hexmap"]["hex"] for d in anchors)
+    return (f"Anchors on '{scene_name}': {', '.join(hexes)} (GM-only, magenta).\n"
+            "Next: in Foundry, drag each anchor so its outline sits exactly on the\n"
+            "printed hex with that number, then run:\n"
+            f'  foundry hexmap calibrate --scene "{scene_name}"')
 
 
 @hexmap.command("calibrate")
 @_scene_opt
 @click.option("--label-pos", type=click.Choice(list(hexgrid.LABEL_POSITIONS)),
               help="Where labels sit within a hex (default: bottom, or the previous choice).")
-def hexmap_calibrate_cmd(scene_name: str, label_pos: str | None):
+@_write_command
+def hexmap_calibrate_cmd(client: FoundryClient, scene_name: str, label_pos: str | None):
     """Read the anchors and store the hex grid on the scene.
 
     \b
@@ -1314,26 +1474,23 @@ def hexmap_calibrate_cmd(scene_name: str, label_pos: str | None):
     numbers are not moved; re-run numbers, and re-place a label with:
     hexmap label HEX --pos bottom
     """
-    client = _make_client()
-    try:
-        r = client.hexmap_calibrate(scene_name, label_pos)
-        cal, exp = r["calibration"], r["expected"]
-        click.echo(f"Calibrated '{scene_name}': hex 0101 centre at "
-                   f"({cal['origin'][0]:.0f}, {cal['origin'][1]:.0f})")
-        click.echo(f"  column step {cal['col_step']:.1f}px (grid: {exp['col_step']:.1f})")
-        click.echo(f"  row step    {cal['row_step']:.1f}px (grid: {exp['row_step']:.1f})")
-        click.echo(f"  labels at   {r['label_pos']}")
-        for w in r["warnings"]:
-            click.echo(f"WARNING: {w}", err=True)
-        click.echo(f'Check it: foundry hexmap numbers --scene "{scene_name}"')
-    finally:
-        client.disconnect()
+    r = client.hexmap_calibrate(scene_name, label_pos)
+    for w in r["warnings"]:
+        click.echo(f"WARNING: {w}", err=True)
+    cal, exp = r["calibration"], r["expected"]
+    return (f"Calibrated '{scene_name}': hex 0101 centre at "
+            f"({cal['origin'][0]:.0f}, {cal['origin'][1]:.0f})\n"
+            f"  column step {cal['col_step']:.1f}px (grid: {exp['col_step']:.1f})\n"
+            f"  row step    {cal['row_step']:.1f}px (grid: {exp['row_step']:.1f})\n"
+            f"  labels at   {r['label_pos']}\n"
+            f'Check it: foundry hexmap numbers --scene "{scene_name}"')
 
 
 @hexmap.command("numbers")
 @_scene_opt
 @click.option("--remove", is_flag=True, help="Remove the numbers instead of drawing them.")
-def hexmap_numbers_cmd(scene_name: str, remove: bool):
+@_write_command
+def hexmap_numbers_cmd(client: FoundryClient, scene_name: str, remove: bool):
     """Put a number tag in the top of every hex (visible to everyone).
 
     \b
@@ -1342,17 +1499,10 @@ def hexmap_numbers_cmd(scene_name: str, remove: bool):
       foundry hexmap numbers --scene Landel --remove  remove them
     Also the check after calibrating. Labels are never touched.
     """
-    client = _make_client()
-    try:
-        n = client.hexmap_numbers(scene_name, remove)
-        if remove:
-            click.echo(f"Removed hex numbers from '{scene_name}'.")
-        else:
-            click.echo(f"Drew {n} hex numbers on '{scene_name}' (visible to players). "
-                       "Remove them with:")
-            click.echo(f'  foundry hexmap numbers --scene "{scene_name}" --remove')
-    finally:
-        client.disconnect()
+    client.hexmap_numbers(scene_name, remove)
+    if not remove:
+        return ("Numbers are visible to players. Remove them with:\n"
+                f'  foundry hexmap numbers --scene "{scene_name}" --remove')
 
 
 @hexmap.command("label")
@@ -1364,7 +1514,8 @@ def hexmap_numbers_cmd(scene_name: str, remove: bool):
                    "(new labels start hidden).")
 @click.option("--pos", type=click.Choice(list(hexgrid.LABEL_POSITIONS)),
               help="Re-place the label within its hex (default: the scene's label position).")
-def hexmap_label_cmd(hex_id: str, text: str | None, scene_name: str,
+@_write_command
+def hexmap_label_cmd(client: FoundryClient, hex_id: str, text: str | None, scene_name: str,
                      public: bool | None, pos: str | None):
     """Create or update the label on one hex. HEX is CCRR (0816 = column 08, row 16).
 
@@ -1374,36 +1525,28 @@ def hexmap_label_cmd(hex_id: str, text: str | None, scene_name: str,
       foundry hexmap label 0816 --public --scene Landel         (reveal)
       foundry hexmap label 1015 "Wormden" --scene Landel        (another hex)
     Changing the text keeps the label's position and visibility.
+    Prints each change, then the label's state (fields as in hexmap list --json).
     """
     if text is None and public is None and pos is None:
         raise click.UsageError("Give TEXT, --public/--hidden, or --pos")
-    client = _make_client()
-    try:
-        d = client.hexmap_label(scene_name, hex_id, text, public, pos)
-        state = "GM only" if d.get("hidden") else "players"
-        verb = "Created" if d["_created"] else "Updated"
-        click.echo(f"{verb} {d['_hex']}  {d.get('text', '')!r}  ({state})")
-    finally:
-        client.disconnect()
+    d = client.hexmap_label(scene_name, hex_id, text, public, pos)
+    return {"hex": d["_hex"], "text": d.get("text", ""), "hidden": d.get("hidden", False),
+            "_id": d["_id"]}
 
 
 @hexmap.command("unlabel")
 @click.argument("hex_id", metavar="HEX")
 @_scene_opt
-def hexmap_unlabel_cmd(hex_id: str, scene_name: str):
+@_write_command
+def hexmap_unlabel_cmd(client: FoundryClient, hex_id: str, scene_name: str):
     """Remove the label from one hex. HEX is CCRR (0816 = column 08, row 16).
 
     \b
     Example:
       foundry hexmap unlabel 0816 --scene Landel
     """
-    client = _make_client()
-    try:
-        if not client.hexmap_unlabel(scene_name, hex_id):
-            raise click.ClickException(f"No label on hex {hex_id} in '{scene_name}'")
-        click.echo(f"Removed label from {hex_id}.")
-    finally:
-        client.disconnect()
+    if not client.hexmap_unlabel(scene_name, hex_id):
+        raise click.ClickException(f"No label on hex {hex_id} in '{scene_name}'")
 
 
 @hexmap.command("list")
