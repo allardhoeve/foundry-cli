@@ -47,6 +47,8 @@ texts show CLI syntax: `--scene Landel` is the `scene` parameter, and
 `foundry hexmap label 0816 "Wormden Keep"` is hexmap_label(hex="0816",
 text="Wormden Keep").
 
+Documents are found by name, matched exactly (case-sensitive).
+
 Every write tool takes dry_run and returns {"dry_run", "changes", "state"}.
 Each change is {"action": create|update|delete|unchanged, "kind", "id",
 "name", "fields": {"field": [old, new]}}; long text shows as {"chars": n}.

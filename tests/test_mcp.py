@@ -67,7 +67,13 @@ def test_hexmap_workflow_is_in_the_instructions_once():
         desc = SPECS[name].description
         assert "One-time setup" not in desc
         assert "'foundry hexmap workflow'" in desc
-    assert "CCRR" in SPECS["hexmap_label"].description
+    assert "CCRR" in SPECS["hexmap_label"].input_schema()["properties"]["hex"]["description"]
+
+
+def test_every_parameter_is_described():
+    for spec in SPECS.values():
+        for name, schema in spec.input_schema()["properties"].items():
+            assert schema.get("description"), f"{spec.name}.{name}"
 
 
 def _call(tool: str, args: dict) -> tuple[bool, str, list[str]]:
