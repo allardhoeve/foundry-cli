@@ -32,20 +32,20 @@ Page ownership defaults to `INHERIT` (follows the parent journal). `--public` se
 ## Command structure
 
 ```
-foundry actor list [--json | --full]
-foundry actor show [--name NAME] [--json]   (read-only; Shadowdark attack inputs)
+foundry actor list [--full]
+foundry actor show [--name NAME]   (read-only; Shadowdark attack inputs)
 
 foundry compendium get UUID                 (read-only; raw JSON)
 
-foundry journal list [--json | --full]
+foundry journal list [--full]
 foundry journal upsert  --title NAME [--folder FOLDER] [--public]
 foundry journal delete  --title NAME
 
-foundry journal category list   --journal NAME [--json | --full]
+foundry journal category list   --journal NAME [--full]
 foundry journal category upsert --journal NAME --name NAME
 foundry journal category delete --journal NAME --name NAME
 
-foundry journal page list    --journal NAME [--json | --full]
+foundry journal page list    --journal NAME [--full]
 foundry journal page show    --journal NAME --title NAME [--full]
 foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME] [--level 1-6]
@@ -61,7 +61,7 @@ foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
 
 All upsert operations are idempotent — safe to re-run. Entities are matched by name. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the `--json` list format. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the list output format. Deletes do not ask for confirmation.
 
 ## MCP server
 
@@ -84,11 +84,9 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`h
 - Category not found on `page upsert` → error with the exact `category upsert` command to fix it
 - Journal/category/page not found on delete → clear not-found message, exit 1
 
-## `page list` output
+## Read output
 
-Default: table with columns `TITLE`, `CATEGORY`, `LEVEL`, `TYPE`.
-`--json`: compact summary per page (`id`, `name`, `type`, `category`, `level`, `access`, `sort`).
-`--full`: raw array of Foundry page documents, including HTML. The other list commands follow the same pattern.
+Reads print JSON for agents: a compact summary per document (`page list`: `id`, `name`, `type`, `category`, `level`, `access`, `sort`). `--full` prints the raw Foundry documents (page HTML included); `page show` prints one page with its HTML. `--table` prints aligned columns for people and is not offered to MCP tools. Read commands use `@_read_command`, write commands `@_write_command`; neither kind handles output or `--dry-run` itself.
 
 ## Conventions (not enforced by the tool)
 

@@ -71,7 +71,7 @@ def test_delete_not_found(client, journal):
     assert client.page_delete(journal, "_nonexistent") is False
 
 
-def test_list_json_is_a_compact_summary(client, journal):
+def test_list_prints_a_compact_json_summary(client, journal):
     import json
     from click.testing import CliRunner
     import foundry
@@ -79,7 +79,7 @@ def test_list_json_is_a_compact_summary(client, journal):
     client.category_upsert(journal, "NPCs")
     client.page_upsert(journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
     runner = CliRunner()
-    r = runner.invoke(foundry.cli, ["journal", "page", "list", "--journal", journal, "--json"])
+    r = runner.invoke(foundry.cli, ["journal", "page", "list", "--journal", journal])
     assert r.exit_code == 0, r.output
     [page] = json.loads(r.output)
     assert page | {"id": None, "sort": None} == {
@@ -90,7 +90,7 @@ def test_list_json_is_a_compact_summary(client, journal):
     assert r.exit_code == 0, r.output
     assert "<p>orc</p>" in json.loads(r.output)[0]["text"]["content"]
 
-    r = runner.invoke(foundry.cli, ["journal", "list", "--json"])
+    r = runner.invoke(foundry.cli, ["journal", "list"])
     entry = next(j for j in json.loads(r.output) if j["name"] == journal)
     assert (entry["access"], entry["pages"], entry["categories"]) == ("none", 1, 1)
 
@@ -136,3 +136,17 @@ def test_upsert_needs_exactly_one_content_source(tmp_path):
     for extra in ([], ["--content", "<p>x</p>", "--content-file", str(f)], ["--content", "  "]):
         r = CliRunner().invoke(foundry.cli, base + extra, input="<p>piped</p>")
         assert r.exit_code == 2, r.output
+
+
+def test_table_is_for_people(client, journal):
+    from click.testing import CliRunner
+    import foundry
+
+    client.category_upsert(journal, "NPCs")
+    client.page_upsert(journal, "Grimlash", "NPCs", 2, False, "<p>orc</p>")
+    r = CliRunner().invoke(foundry.cli, ["journal", "page", "list", "--journal", journal,
+                                         "--table"])
+    assert r.exit_code == 0, r.output
+    header, row = r.output.splitlines()
+    assert header.split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "ACCESS", "SORT"]
+    assert row.split()[1:6] == ["Grimlash", "text", "NPCs", "2", "inherit"]

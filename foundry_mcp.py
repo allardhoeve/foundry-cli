@@ -9,7 +9,8 @@ workflow (its epilog) goes into the server instructions once, and each tool
 in that group points there. Calling a tool runs the command in a subprocess.
 
 Generic handling:
-  --json          always passed when the command has it; the result is JSON.
+  --table         for people; not offered as a tool parameter.
+  JSON output     returned without indentation.
   --flag/--other  boolean switches with no default become an optional boolean.
   --opt (multiple) repeatable options become an array parameter.
 
@@ -61,7 +62,7 @@ def build_instructions(group: click.Group = foundry.cli) -> str:
     walk(group, [])
     return "\n\n".join(parts)
 
-_FORCED_FLAGS = {"as_json": "--json"}
+_HUMAN_ONLY = {"as_table"}   # click parameter names agents never need
 
 
 @dataclass
@@ -78,8 +79,6 @@ class ToolSpec:
     path: list[str]           # CLI words, e.g. ["hexmap", "label"]
     description: str
     params: list[_Param] = field(default_factory=list)
-    forced: list[str] = field(default_factory=list)   # flags always passed
-    json_output: bool = False
 
     def input_schema(self) -> dict:
         props = {p.name: p.schema for p in self.params}
@@ -107,7 +106,7 @@ class ToolSpec:
                     args += [_long(cp.opts), str(v)]
             else:
                 args += [_long(cp.opts), str(value)]
-        return args + self.forced
+        return args
 
 
 def _long(opts: list[str]) -> str:
@@ -169,9 +168,7 @@ def build_specs(group: click.Group = foundry.cli) -> list[ToolSpec]:
             return
         spec = ToolSpec(name="_".join(path), path=path, description="")
         for p in cmd.params:
-            if p.name in _FORCED_FLAGS:
-                spec.forced.append(_FORCED_FLAGS[p.name])
-                spec.json_output |= p.name == "as_json"
+            if p.name in _HUMAN_ONLY:
                 continue
             tri_state = isinstance(p, click.Option) and p.is_flag and p.secondary_opts
             spec.params.append(_Param(
@@ -214,8 +211,10 @@ def make_server() -> Server:
         ok, out = await anyio.to_thread.run_sync(run_tool, spec, arguments or {})
         if not ok:
             raise RuntimeError(out or f"foundry {' '.join(spec.path)} failed")
-        if spec.json_output and out:
+        try:
             out = json.dumps(json.loads(out), separators=(",", ":"), ensure_ascii=False)
+        except ValueError:
+            pass   # not JSON: a write's change report
         return [types.TextContent(type="text", text=out or "OK")]
 
     return server

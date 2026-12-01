@@ -38,8 +38,10 @@ def test_parameters_map_back_to_cli():
     assert label.argv({"hex": "816", "scene": "Landel", "public": False})[-1] == "--hidden"
 
 
-def test_forced_flags_and_repeated_options():
-    assert SPECS["hexmap_list"].argv({"scene": "X"})[-1] == "--json"
+def test_human_only_options_and_repeated_options():
+    assert SPECS["hexmap_list"].argv({"scene": "X"}) == ["hexmap", "list", "--scene", "X"]
+    for spec in SPECS.values():
+        assert "table" not in spec.input_schema()["properties"], spec.name
     assert SPECS["journal_delete"].argv({"title": "X"}) == ["journal", "delete", "--title", "X"]
     assert SPECS["journal_delete"].input_schema()["properties"]["dry_run"]["type"] == "boolean"
     reorder = SPECS["journal_page_reorder"]

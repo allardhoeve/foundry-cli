@@ -36,11 +36,13 @@ Create a `.env` file in the repository root with these keys:
 uv run python foundry.py [COMMAND] --help
 ```
 
+Read commands print JSON, built for agents. Add `--table` for aligned columns, or `--full` for the raw Foundry documents.
+
 ### Actors
 
 ```
-foundry actor list [--json | --full]
-foundry actor show [--name NAME] [--json]
+foundry actor list [--full]
+foundry actor show [--name NAME]
 ```
 
 `actor show` is a read-only debugging view for Shadowdark characters. It shows what feeds the to-hit and damage numbers: ability scores and modifiers, equipped weapons and their attack bonuses, and every effect that touches `roll.*`, `bonuses.*attack*` or ability scores, along with the item each effect comes from. Without `--name` it lists all Player actors. Values are shown as stored: ability scores are before effects and formulas are not evaluated. The final bonus is computed in the browser and is never stored, so it isn't shown.
@@ -56,7 +58,7 @@ Prints one raw compendium document as JSON, embedded effects included. `UUID` is
 ### Journals
 
 ```
-foundry journal list [--json | --full]
+foundry journal list [--full]
 foundry journal upsert --title NAME [--folder FOLDER] [--public]
 foundry journal delete --title NAME
 ```
@@ -66,7 +68,7 @@ foundry journal delete --title NAME
 Categories are named tabs that group pages within a journal. Create them before assigning pages.
 
 ```
-foundry journal category list   --journal NAME [--json | --full]
+foundry journal category list   --journal NAME [--full]
 foundry journal category upsert --journal NAME --name NAME
 foundry journal category delete --journal NAME --name NAME
 ```
@@ -74,7 +76,7 @@ foundry journal category delete --journal NAME --name NAME
 ### Pages
 
 ```
-foundry journal page list    --journal NAME [--json | --full]
+foundry journal page list    --journal NAME [--full]
 foundry journal page show    --journal NAME --title NAME [--full]
 foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME] [--level 1-6]
@@ -97,7 +99,7 @@ foundry journal page delete  --journal NAME --title NAME
 
 All upsert operations are **idempotent** — matched by name, safe to re-run. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the `--json` list format. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it prints what would change (`would update page "Overview" (id): access inherit -> observer`) and writes nothing. Writes print the same lines for what they changed, and upserts end with a `state {...}` line in the list output format. Deletes do not ask for confirmation.
 
 ### Example workflow
 
@@ -133,7 +135,7 @@ foundry hexmap calibrate --scene NAME [--label-pos top|center|bottom]
 foundry hexmap numbers   --scene NAME [--remove]
 foundry hexmap label     HEX [TEXT] --scene NAME [--public | --hidden] [--pos POS]
 foundry hexmap unlabel   HEX --scene NAME
-foundry hexmap list      --scene NAME [--json]
+foundry hexmap list      --scene NAME
 ```
 
 **Setup, once per scene:** `init` places two magenta anchor hexagons. Drag each onto the printed hex it names (they snap to the scene grid when the grid is aligned to the map), then run `calibrate`. Check with `numbers`, which puts a number tag in every hex. `foundry hexmap --help` walks through it step by step.
@@ -173,7 +175,7 @@ Register in an MCP client config:
 }
 ```
 
-List commands always return compact JSON (set `full` for the raw documents), and every write tool takes `dry_run`. `journal_page_reorder` takes the titles as a `title` array, in the new order.
+List commands return compact JSON (set `full` for the raw documents), and every write tool takes `dry_run`. `journal_page_reorder` takes the titles as a `title` array, in the new order.
 
 ## Testing
 

@@ -970,20 +970,20 @@ def _write_command(f):
 
 
 _COMMAND_TREE = """\
-  actor list  [--json | --full]
-  actor show  [--name NAME]  [--json]
+  actor list  [--full]
+  actor show  [--name NAME]
 
   compendium get UUID
 
-  journal list    [--json | --full]
+  journal list    [--full]
   journal upsert  --title NAME  [--folder FOLDER]  [--public]
   journal delete  --title NAME
 
-  journal category list    --journal NAME  [--json | --full]
+  journal category list    --journal NAME  [--full]
   journal category upsert  --journal NAME  --name NAME
   journal category delete  --journal NAME  --name NAME
 
-  journal page list    --journal NAME  [--json | --full]
+  journal page list    --journal NAME  [--full]
   journal page upsert  --journal NAME  --title NAME
                        [--category NAME]  [--level 1-6]  [--public]
                        [--before TITLE | --after TITLE]
@@ -997,14 +997,15 @@ _COMMAND_TREE = """\
   hexmap numbers   --scene NAME  [--remove]
   hexmap label     HEX [TEXT]  --scene NAME  [--public | --hidden]  [--pos POS]
   hexmap unlabel   HEX  --scene NAME
-  hexmap list      --scene NAME  [--json]
+  hexmap list      --scene NAME
 
+  Reads print JSON; --table prints aligned columns for people instead.
   Every write command takes --dry-run: print what would change, write nothing.
 """
 
 
 # ── Compact JSON ───────────────────────────────────────────────────────────────
-# --json prints one summary per document; --full prints the raw Foundry
+# Reads print one summary per document; --full prints the raw Foundry
 # documents (large: page HTML, actor items, _stats).
 
 def _access(doc: dict) -> str | None:
@@ -1035,16 +1036,49 @@ def _page_summary(p: dict) -> dict:
             "sort": p.get("sort")}
 
 
-def _echo_json(docs: list, summary, full: bool) -> None:
-    click.echo(json.dumps(docs if full else [summary(d) for d in docs], indent=2,
-                          ensure_ascii=False))
-
-
-_json_opt = click.option("--json", "as_json", is_flag=True,
-                         help="Print a compact JSON summary per document.")
 _full_opt = click.option("--full", is_flag=True,
-                         help="Print the raw Foundry documents as JSON instead "
-                              "(large; implies --json).")
+                         help="Print the raw Foundry documents instead of the summary (large).")
+
+
+def _columns(rows: list[dict]) -> list[str]:
+    """Aligned columns, one per key of the rows, for people reading a terminal."""
+    if not rows:
+        return ["(none)"]
+    def cell(v):
+        return "" if v is None else v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    keys = list(rows[0])
+    cells = [[k.upper() for k in keys]] + [[cell(r.get(k)) for k in keys] for r in rows]
+    widths = [max(len(c[i]) for c in cells) for i in range(len(keys))]
+    return ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in cells]
+
+
+def _read_command(summary=None, table=_columns):
+    """Decorator for commands that print a list of documents; right above the def.
+
+    The command gets a client as its first argument and returns the documents.
+    Output is a JSON array of summary(doc) per document, with --full (when
+    there is a summary) the raw documents instead. --table prints the
+    summaries for people: aligned columns, or table(rows) when given.
+    """
+    def deco(f):
+        @functools.wraps(f)
+        def wrapper(*args, as_table: bool, full: bool = False, **kwargs):
+            client = FoundryClient(_load_config())   # connects on first use
+            try:
+                docs = f(client, *args, **kwargs)
+            finally:
+                client.disconnect()
+            rows = docs if summary is None else [summary(d) for d in docs]
+            if as_table:
+                for line in table(rows):
+                    click.echo(line)
+            else:
+                click.echo(json.dumps(docs if full else rows, indent=2, ensure_ascii=False))
+
+        wrapper = click.option("--table", "as_table", is_flag=True,
+                               help="Aligned columns for people instead of JSON.")(wrapper)
+        return _full_opt(wrapper) if summary is not None else wrapper
+    return deco
 
 
 class _VerbatimEpilog(click.Group):
@@ -1066,69 +1100,51 @@ def actor():
 
 
 @actor.command("list")
-@_json_opt
-@_full_opt
-def actor_list(as_json: bool, full: bool):
+@_read_command(_actor_summary)
+def actor_list(client: FoundryClient):
     """List all actors.
 
-    --json fields: id, name, type, folder (id or null).
+    Fields: id, name, type, folder (id or null).
     """
-    client = _make_client()
-    try:
-        actors = client.get_actors()
-        if as_json or full:
-            _echo_json(actors, _actor_summary, full)
-        else:
-            if not actors:
-                click.echo("No actors.")
-                return
-            click.echo(f"{'NAME':<40}  {'TYPE':<10}  ID")
-            click.echo("-" * 72)
-            for a in sorted(actors, key=lambda x: x["name"]):
-                click.echo(f"{a['name']:<40}  {a.get('type', ''):<10}  {a['_id']}")
-    finally:
-        client.disconnect()
+    return client.get_actors()
+
+
+def _attack_table(rows: list[dict]) -> list[str]:
+    """actor show for people: one block per actor."""
+    lines = []
+    for r in rows:
+        lines.append(f"== {r['name']}  (level {r['level']})")
+        lines.append("  abilities: " + "  ".join(
+            f"{k.upper()} {v['value']} ({v['mod']:+d})" for k, v in r["abilities"].items()))
+        lines.append("  weapons:")
+        for w in r["weapons"]:
+            kind = f"{w['type']}/{w['range']}"
+            lines.append(f"    {w['name']:<28} {kind:<14} equipped={w['equipped']}  "
+                         f"{w['bonuses'] or ''}".rstrip())
+        if not r["weapons"]:
+            lines.append("    (none)")
+        lines.append("  effects touching roll.* / bonuses.*attack* / abilities:")
+        for e in r["effects"]:
+            src = "(actor)" if e["sourceType"] == "Actor" else f"{e['source']} [{e['sourceType']}]"
+            lines.append(f"    {src:<44} {e['effect']:<32} {e['key']} {e['type']} {e['value']}"
+                         + ("  [DISABLED]" if e["disabled"] else "")
+                         + ("  [NOT TRANSFERRED]" if not e["transfer"] else ""))
+        if not r["effects"]:
+            lines.append("    (none)")
+        lines.append("")
+    return lines or ["(no player actors)"]
 
 
 @actor.command("show")
 @click.option("--name", default=None, help="Actor name (default: all Player actors)")
-@click.option("--json", "as_json", is_flag=True)
-def actor_show(name: str | None, as_json: bool):
+@_read_command(table=_attack_table)
+def actor_show(client: FoundryClient, name: str | None):
     """Show attack-relevant inputs: abilities, weapons, and effects.
 
     Values are shown as stored. Ability scores are base values before
     effects, and effect formulas are not evaluated.
     """
-    client = _make_client()
-    try:
-        rows = client.actor_show(name)
-        if as_json:
-            click.echo(json.dumps(rows, indent=2))
-            return
-        if not rows:
-            click.echo("No player actors.")
-            return
-        for r in rows:
-            click.echo(f"== {r['name']}  (level {r['level']})")
-            click.echo("  abilities: " + "  ".join(
-                f"{k.upper()} {v['value']} ({v['mod']:+d})" for k, v in r["abilities"].items()))
-            click.echo("  weapons:")
-            for w in r["weapons"]:
-                kind = f"{w['type']}/{w['range']}"
-                click.echo(f"    {w['name']:<28} {kind:<14} equipped={w['equipped']}  {w['bonuses'] or ''}".rstrip())
-            if not r["weapons"]:
-                click.echo("    (none)")
-            click.echo("  effects touching roll.* / bonuses.*attack* / abilities:")
-            for e in r["effects"]:
-                src = "(actor)" if e["sourceType"] == "Actor" else f"{e['source']} [{e['sourceType']}]"
-                click.echo(f"    {src:<44} {e['effect']:<32} {e['key']} {e['type']} {e['value']}"
-                           + ("  [DISABLED]" if e["disabled"] else "")
-                           + ("  [NOT TRANSFERRED]" if not e["transfer"] else ""))
-            if not r["effects"]:
-                click.echo("    (none)")
-            click.echo()
-    finally:
-        client.disconnect()
+    return client.actor_show(name)
 
 
 @cli.group()
@@ -1159,27 +1175,14 @@ def journal():
 # ── journal list / upsert / delete ────────────────────────────────────────────
 
 @journal.command("list")
-@_json_opt
-@_full_opt
-def journal_list(as_json: bool, full: bool):
+@_read_command(_journal_summary)
+def journal_list(client: FoundryClient):
     """List all journal entries.
 
-    --json fields: id, name, folder (id or null), access (players' default:
+    Fields: id, name, folder (id or null), access (players' default:
     none, limited, observer, owner), pages and categories (counts).
     """
-    client = _make_client()
-    try:
-        entries = client.get_journals()
-        if as_json or full:
-            _echo_json(entries, _journal_summary, full)
-        else:
-            if not entries:
-                click.echo("No journal entries.")
-                return
-            for e in sorted(entries, key=lambda x: x["name"]):
-                click.echo(f"{e['name']:<40}  {e['_id']}")
-    finally:
-        client.disconnect()
+    return client.get_journals()
 
 
 @journal.command("upsert")
@@ -1190,7 +1193,7 @@ def journal_list(as_json: bool, full: bool):
 def journal_upsert_cmd(client: FoundryClient, title: str, folder: str | None, public: bool):
     """Create or update a journal entry.
 
-    Prints each change, then the resulting state (fields as in journal list --json).
+    Prints each change, then the resulting state (fields as in journal list).
     """
     return _journal_summary(client.journal_upsert(title, folder=folder, public=public))
 
@@ -1213,26 +1216,13 @@ def category():
 
 @category.command("list")
 @click.option("--journal", "journal_name", required=True)
-@_json_opt
-@_full_opt
-def category_list(journal_name: str, as_json: bool, full: bool):
+@_read_command(_category_summary)
+def category_list(client: FoundryClient, journal_name: str):
     """List categories in a journal.
 
-    --json fields: id, name, sort.
+    Fields: id, name, sort.
     """
-    client = _make_client()
-    try:
-        cats = client.category_list(journal_name)
-        if as_json or full:
-            _echo_json(cats, _category_summary, full)
-        else:
-            if not cats:
-                click.echo("No categories.")
-                return
-            for c in cats:
-                click.echo(f"{c['name']:<40}  {c['_id']}")
-    finally:
-        client.disconnect()
+    return client.category_list(journal_name)
 
 
 @category.command("upsert")
@@ -1242,7 +1232,7 @@ def category_list(journal_name: str, as_json: bool, full: bool):
 def category_upsert_cmd(client: FoundryClient, journal_name: str, name: str):
     """Create a category (idempotent).
 
-    Prints each change, then the resulting state (fields as in category list --json).
+    Prints each change, then the resulting state (fields as in category list).
     """
     return _category_summary(client.category_upsert(journal_name, name))
 
@@ -1266,35 +1256,15 @@ def page():
 
 @page.command("list")
 @click.option("--journal", "journal_name", required=True)
-@_json_opt
-@_full_opt
-def page_list(journal_name: str, as_json: bool, full: bool):
+@_read_command(_page_summary)
+def page_list(client: FoundryClient, journal_name: str):
     """List pages in a journal.
 
-    --json fields: id, name, type, category (name or null), level (1-6),
-    access (players' default: inherit = follows the journal, none, limited,
-    observer, owner), sort. Page content is only in --full.
+    Fields: id, name, type, category (name or null), level (1-6), access
+    (players' default: inherit = follows the journal, none, limited,
+    observer, owner), sort. Read one page's content with page show.
     """
-    client = _make_client()
-    try:
-        pages = client.page_list(journal_name)
-        if as_json or full:
-            _echo_json(pages, _page_summary, full)
-        else:
-            if not pages:
-                click.echo("No pages.")
-                return
-            click.echo(f"{'TITLE':<40}  {'CATEGORY':<20}  {'LEVEL':>5}  TYPE")
-            click.echo("-" * 76)
-            for p in pages:
-                click.echo(
-                    f"{p.get('name', ''):<40}"
-                    f"  {p.get('_category_name', ''):<20}"
-                    f"  {p.get('title', {}).get('level', ''):>5}"
-                    f"  {p.get('type', '')}"
-                )
-    finally:
-        client.disconnect()
+    return client.page_list(journal_name)
 
 
 @page.command("show")
@@ -1302,7 +1272,7 @@ def page_list(journal_name: str, as_json: bool, full: bool):
 @click.option("--title", required=True, help="Exact page name")
 @_full_opt
 def page_show_cmd(journal_name: str, title: str, full: bool):
-    """Print one page as JSON: the page list --json fields plus its HTML content.
+    """Print one page as JSON: the page list fields plus its HTML content.
 
     --full prints the raw Foundry document instead.
     """
@@ -1340,7 +1310,7 @@ def page_upsert_cmd(client: FoundryClient, journal_name: str, title: str,
     HTML content comes from --content or --content-file (exactly one).
     --category must name an existing category (use category upsert first).
     --before/--after reindex all pages in the category around the target.
-    Prints each change, then the resulting state (fields as in page list --json).
+    Prints each change, then the resulting state (fields as in page list).
     """
     if before and after:
         raise click.UsageError("Use --before or --after, not both")
@@ -1546,7 +1516,7 @@ def hexmap_label_cmd(client: FoundryClient, hex_id: str, text: str | None, scene
       foundry hexmap label 0816 --public --scene Landel         (reveal)
       foundry hexmap label 1015 "Wormden" --scene Landel        (another hex)
     Changing the text keeps the label's position and visibility.
-    Prints each change, then the label's state (fields as in hexmap list --json).
+    Prints each change, then the label's state (fields as in hexmap list).
     """
     if text is None and public is None and pos is None:
         raise click.UsageError("Give TEXT, --public/--hidden, or --pos")
@@ -1572,24 +1542,13 @@ def hexmap_unlabel_cmd(client: FoundryClient, hex_id: str, scene_name: str):
 
 @hexmap.command("list")
 @_scene_opt
-@click.option("--json", "as_json", is_flag=True)
-def hexmap_list_cmd(scene_name: str, as_json: bool):
-    """List the labels on a scene, with who can see them."""
-    client = _make_client()
-    try:
-        labels = client.hexmap_list(scene_name)
-        if as_json:
-            click.echo(json.dumps(labels, indent=2))
-            return
-        if not labels:
-            click.echo("No labels.")
-            return
-        click.echo(f"{'HEX':<6}{'VISIBLE':<10}TEXT")
-        for l in labels:
-            vis = "GM only" if l["hidden"] else "players"
-            click.echo(f"{l['hex']:<6}{vis:<10}{l['text']}")
-    finally:
-        client.disconnect()
+@_read_command()
+def hexmap_list_cmd(client: FoundryClient, scene_name: str):
+    """List the labels on a scene, with who can see them.
+
+    Fields: hex, text, hidden (true = GM only), _id.
+    """
+    return client.hexmap_list(scene_name)
 
 
 if __name__ == "__main__":
