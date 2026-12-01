@@ -1,7 +1,5 @@
 """FoundryClient: every feature's operations on Foundry documents."""
 
-import re
-
 import click
 
 import hexgrid
@@ -15,74 +13,6 @@ from foundry_cli.documents import Documents
 _INHERIT  = -1
 _NONE     = 0
 _OBSERVER = 2
-
-
-# ── Shadowdark attack inputs ───────────────────────────────────────────────────
-
-# Effect keys that can change a to-hit roll: attack/damage roll bonuses,
-# item bonus blocks, and ability scores (which drive the modifier).
-_ATTACK_KEY = re.compile(
-    r"(^|\.)roll\.(melee|ranged|attack)\.|bonuses\..*attack|abilities\.\w+\.value",
-    re.IGNORECASE,
-)
-
-
-def _ability_mod(score: int) -> int:
-    return max(-4, min(4, (score - 10) // 2))
-
-
-def _effect_changes(effect: dict) -> list:
-    # v14 stores changes under effect.system.changes; older data uses effect.changes.
-    return effect.get("changes") or (effect.get("system") or {}).get("changes") or []
-
-
-def _attack_effects(effects: list, source: str, source_type: str) -> list[dict]:
-    rows = []
-    for e in effects:
-        for c in _effect_changes(e):
-            if _ATTACK_KEY.search(c.get("key", "")):
-                rows.append({
-                    "source":     source,
-                    "sourceType": source_type,
-                    "effect":     e.get("name", ""),
-                    "key":        c["key"],
-                    "type":       c.get("type", c.get("mode")),
-                    "value":      c.get("value"),
-                    "disabled":   bool(e.get("disabled")),
-                    # Item effects with transfer=false never reach the actor.
-                    "transfer":   source_type == "Actor" or e.get("transfer", True) is not False,
-                })
-    return rows
-
-
-def _attack_inputs(actor: dict) -> dict:
-    s = actor.get("system", {})
-    items = actor.get("items", [])
-    effects = _attack_effects(actor.get("effects", []), actor["name"], "Actor")
-    for i in items:
-        effects += _attack_effects(i.get("effects", []), i["name"], i["type"])
-    return {
-        "name":  actor["name"],
-        "type":  actor.get("type"),
-        "level": (s.get("level") or {}).get("value"),
-        "abilities": {
-            k: {"value": v["value"], "mod": _ability_mod(v["value"])}
-            for k, v in (s.get("abilities") or {}).items() if "value" in v
-        },
-        "weapons": [
-            {
-                "name":     i["name"],
-                "type":     i["system"].get("type", ""),
-                "range":    i["system"].get("range", ""),
-                "equipped": bool(i["system"].get("equipped")),
-                "bonuses":  {k: v for k, v in (i["system"].get("bonuses") or {}).items()
-                             if "attack" in k.lower() and v},
-            }
-            for i in items if i["type"] == "Weapon"
-        ],
-        "effects": effects,
-    }
-
 
 
 class FoundryClient(Documents):
@@ -100,22 +30,6 @@ class FoundryClient(Documents):
             if f["name"].lower() == name.lower():
                 return f["_id"]
         return self.create("Folder", [{"name": name, "type": "JournalEntry"}])[0]["_id"]
-
-    # ── Actor ─────────────────────────────────────────────────────────────────
-
-    def get_actors(self) -> list:
-        return self.get("Actor")
-
-    def actor_show(self, name: str | None = None) -> list[dict]:
-        """Attack-relevant inputs per Player actor (Shadowdark). Raw values, no math."""
-        actors = self.get_actors()
-        if name is not None:
-            actors = [a for a in actors if a["name"] == name]
-            if not actors:
-                raise click.ClickException(f"Actor '{name}' not found")
-        else:
-            actors = [a for a in actors if a.get("type") == "Player"]
-        return [_attack_inputs(a) for a in sorted(actors, key=lambda a: a["name"])]
 
     # ── Journal ───────────────────────────────────────────────────────────────
 

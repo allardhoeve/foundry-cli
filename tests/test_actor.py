@@ -1,7 +1,8 @@
 import click
 import pytest
 
-from foundry_cli.client import _ability_mod, _attack_inputs
+from foundry_cli import actor
+from foundry_cli.actor import _ability_mod, _attack_inputs
 
 
 def _change(key, value, type_="add"):
@@ -92,4 +93,4 @@ def test_legacy_changes_layout():
 
 def test_show_not_found(client):
     with pytest.raises(click.ClickException, match="Actor 'No Such Actor' not found"):
-        client.actor_show("No Such Actor")
+        actor.show(client, "No Such Actor")

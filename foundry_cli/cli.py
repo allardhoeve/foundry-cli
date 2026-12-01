@@ -5,7 +5,7 @@ from pathlib import Path
 import click
 
 import hexgrid
-from foundry_cli import compendium
+from foundry_cli import actor, compendium
 from foundry_cli.client import FoundryClient
 from foundry_cli.commands import _Arg, _read_command, _WorkflowGroup, _write_command
 from foundry_cli.documents import _ACCESS
@@ -56,11 +56,6 @@ def _access(doc: dict) -> str | None:
     return _ACCESS.get(level, level)
 
 
-def _actor_summary(a: dict) -> dict:
-    return {"id": a["_id"], "name": a["name"], "type": a.get("type"),
-            "folder": a.get("folder")}
-
-
 def _journal_summary(j: dict) -> dict:
     return {"id": j["_id"], "name": j["name"], "folder": j.get("folder"),
             "access": _access(j), "pages": len(j.get("pages", [])),
@@ -93,64 +88,6 @@ _journal_opt = click.option("--journal", "journal_name", required=True,
 @click.group(cls=_VerbatimEpilog, epilog=_COMMAND_TREE)
 def cli():
     """Foundry VTT CLI — manage world content via Socket.io."""
-
-
-@cli.group()
-def actor():
-    """Read actors."""
-
-
-@actor.command("list")
-@_read_command(_actor_summary)
-def actor_list(client: FoundryClient):
-    """List all actors.
-
-    Fields: id, name, type (e.g. Player, NPC), folder (id or null).
-    """
-    return client.get_actors()
-
-
-def _attack_table(rows: list[dict]) -> list[str]:
-    """actor show for people: one block per actor."""
-    lines = []
-    for r in rows:
-        lines.append(f"== {r['name']}  (level {r['level']})")
-        lines.append("  abilities: " + "  ".join(
-            f"{k.upper()} {v['value']} ({v['mod']:+d})" for k, v in r["abilities"].items()))
-        lines.append("  weapons:")
-        for w in r["weapons"]:
-            kind = f"{w['type']}/{w['range']}"
-            lines.append(f"    {w['name']:<28} {kind:<14} equipped={w['equipped']}  "
-                         f"{w['bonuses'] or ''}".rstrip())
-        if not r["weapons"]:
-            lines.append("    (none)")
-        lines.append("  effects touching roll.* / bonuses.*attack* / abilities:")
-        for e in r["effects"]:
-            src = "(actor)" if e["sourceType"] == "Actor" else f"{e['source']} [{e['sourceType']}]"
-            lines.append(f"    {src:<44} {e['effect']:<32} {e['key']} {e['type']} {e['value']}"
-                         + ("  [DISABLED]" if e["disabled"] else "")
-                         + ("  [NOT TRANSFERRED]" if not e["transfer"] else ""))
-        if not r["effects"]:
-            lines.append("    (none)")
-        lines.append("")
-    return lines or ["(no player actors)"]
-
-
-@actor.command("show")
-@click.option("--name", default=None,
-              help="Actor name, exact. Omit for every actor of type Player.")
-@_read_command(layout=_attack_table)
-def actor_show(client: FoundryClient, name: str | None):
-    """Show what feeds a Shadowdark character's attack rolls.
-
-    Per actor: name, type, level, abilities (base score and the modifier
-    computed from it), weapons (type, range, equipped, attack bonuses) and
-    every effect whose key touches roll.*, bonuses.*attack* or an ability
-    score, with its source item and flags for disabled and not transferred.
-    Values are as stored: ability scores are before effects, and effect
-    formulas are not evaluated.
-    """
-    return client.actor_show(name)
 
 
 @cli.group()
@@ -546,4 +483,5 @@ def hexmap_list_cmd(client: FoundryClient, scene_name: str):
     return client.hexmap_list(scene_name)
 
 
+cli.add_command(actor.group)
 cli.add_command(compendium.group)
