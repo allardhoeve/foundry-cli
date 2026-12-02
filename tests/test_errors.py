@@ -1,10 +1,26 @@
 import click
 import pytest
 import requests
-from conftest import make_cfg
+from conftest import make_cfg, refuse_remote
 
 from foundry_cli.connection import Connection
 from foundry_cli.documents import Documents
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:30001", "http://127.0.0.1:30001", "http://[::1]:30001",
+])
+def test_tests_run_against_local_foundry(url):
+    refuse_remote(url)
+
+
+@pytest.mark.parametrize("url", [
+    "", "https://foundry.example.com", "http://192.168.1.10:30000",
+    "http://localhost.example.com",
+])
+def test_tests_refuse_remote_foundry(url):
+    with pytest.raises(pytest.UsageError, match="Refusing"):
+        refuse_remote(url)
 
 
 def test_wrong_world(client):

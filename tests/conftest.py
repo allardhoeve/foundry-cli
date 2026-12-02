@@ -6,6 +6,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import requests
@@ -19,6 +20,26 @@ from foundry_cli.connection import Connection
 from foundry_cli.documents import Documents
 
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "compose.yml"
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def refuse_remote(url: str) -> None:
+    """Stop unless `url` is a Foundry on this machine.
+
+    The tests write, and `.env` points at the live game. Importing
+    foundry_cli loads that `.env`, so a missing or broken `.env.test`
+    would quietly send the tests there."""
+    host = urlsplit(url).hostname
+    if host not in LOCAL_HOSTS:
+        raise pytest.UsageError(
+            f"Refusing to run tests against FOUNDRY_URL={url!r}: tests write to "
+            f"Foundry and may only run against a local instance "
+            f"({', '.join(sorted(LOCAL_HOSTS))}). Check tests/.env.test.")
+
+
+def pytest_configure(config):
+    refuse_remote(os.getenv("FOUNDRY_URL", ""))
 
 
 def make_cfg(**overrides) -> dict:

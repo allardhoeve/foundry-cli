@@ -35,7 +35,7 @@ A leading underscore means internal to its module, nothing else. Anything anothe
 
 `.env` points at the user's live game. Never write to it: no `upsert`, `delete` or `reorder` commands, no `hexmap` commands other than `list`, no write MCP tools (`*_upsert`, `*_delete`, `journal_page_reorder`, and every `hexmap_*` tool except `hexmap_list`), and no `create`, `update` or `delete` through `Documents`. This also applies to "just testing" a change or fixing data you found broken. Report what needs changing and let the user do it.
 
-Reads (`list`, `show`, `get`) against live are fine. Anything that writes runs against the Docker test instance (`tests/.env.test`, via `uv run pytest`).
+Reads (`list`, `show`, `get`) against live are fine. Anything that writes runs against the Docker test instance (`tests/.env.test`, via `uv run pytest`). The test suite refuses to start unless `FOUNDRY_URL` is localhost (`tests/conftest.py`).
 
 ## Data model
 
