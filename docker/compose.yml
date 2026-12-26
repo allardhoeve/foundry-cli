@@ -14,5 +14,7 @@ services:
         target: config.json
     ports:
       - 30001:30000
+    environment:
+      FOUNDRY_WORLD: test   # launch the test world on start; secrets.json can't
     volumes:
       - ./data:/data/

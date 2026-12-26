@@ -2,10 +2,12 @@
 
 import json
 
+import click
+
 # ── Output ────────────────────────────────────────────────────────────────────
 # Commands return data; a renderer decides how it looks (as in Django REST
-# framework). json is for agents and the default; table is for people. Set
-# FOUNDRY_FORMAT=table in your shell to make it your default.
+# framework). json is for agents, table for people. The default follows
+# stdout: table in a terminal, json when piped; FOUNDRY_FORMAT overrides.
 
 def _cell(v) -> str:
     if v is None:
@@ -23,41 +25,70 @@ def _columns(rows: list[dict]) -> list[str]:
     return ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in cells]
 
 
+def _rounded(v):
+    """Floats to two decimals, inside lists too: 121.15414501221026 -> 121.15."""
+    if isinstance(v, float):
+        return round(v, 2)
+    if isinstance(v, list):
+        return [_rounded(x) for x in v]
+    return v
+
+
 def _short(v) -> str:
-    text = "unset" if v is None else json.dumps(v, ensure_ascii=False)
+    text = "unset" if v is None else json.dumps(_rounded(v), ensure_ascii=False)
     return text if len(text) <= 40 else text[:37] + "..."
 
 
+# What each action looks like: a coloured mark and the verb's colour. click.echo
+# drops the colour when stdout is not a terminal.
+_STYLE = {"create": ("+", "green"), "update": ("~", "yellow"),
+          "delete": ("-", "red"), "unchanged": ("=", None)}
+
+
+def _field_name(field: str) -> str:
+    """flags.world.hexmap.label_pos -> hexmap.label_pos: the world scope is noise."""
+    return field.removeprefix("flags.world.")
+
+
 def _change_lines(result: dict) -> list[str]:
-    """A write's result as sentences: 'updated page "X" (id): players inherit -> observer'."""
+    """A write's result as sentences, one changed field per indented line:
+
+        ~ updated page "X" (id)
+            players  inherit -> observer
+    """
     dry = result["dry_run"]
     past = {"create": "created", "update": "updated", "delete": "deleted"}
     lines = []
     for c in result["changes"]:
         a = c["action"]
         verb = a if a == "unchanged" else f"would {a}" if dry else past[a]
+        mark, colour = _STYLE[a]
+        head = click.style(f"{mark} {verb}", fg=colour, bold=True, dim=colour is None)
         if "count" in c:
             what = ", ".join(c["fields"]) if "fields" in c else f"{c['first']} ... {c['last']}"
-            lines.append(f"{verb} {c['count']} {c['kind']}s: {what}")
+            lines.append(f"{head} {c['count']} {c['kind']}s: {what}")
             continue
-        line = f"{verb} {c['kind']}"
+        line = f"{head} {c['kind']}"
         if "name" in c:
-            line += f' "{c["name"]}"'
+            line += " " + click.style(f'"{c["name"]}"', bold=True)
         if "id" in c:
-            line += f" ({c['id']})"
-        parts = []
-        for field, (old, new) in c.get("fields", {}).items():
+            line += " " + click.style(f"({c['id']})", dim=True)
+        lines.append(line)
+        fields = c.get("fields", {})
+        width = max((len(_field_name(f)) for f in fields), default=0)
+        for field, (old, new) in fields.items():
+            name = click.style(_field_name(field).ljust(width), fg="cyan")
             if isinstance(old, dict) or isinstance(new, dict):     # long text: {"chars": n}
-                parts.append(f"{field} changed ({(old or {}).get('chars', 0)} -> "
-                             f"{(new or {}).get('chars', 0)} chars)")
+                old, new = (f"{(v or {}).get('chars', 0)} chars" for v in (old, new))
             else:
-                parts.append(f"{field} {_short(old)} -> {_short(new)}")
-        lines.append(line + (": " + ", ".join(parts) if parts else ""))
-    lines = lines or ["would change nothing" if dry else "no changes"]
+                old, new = _short(old), _short(new)
+            arrow = click.style("->", dim=True)
+            lines.append(f"    {name}  {click.style(old, dim=True)} {arrow} {click.style(new, bold=True)}")
+    lines = lines or [click.style("would change nothing" if dry else "no changes", dim=True)]
     if "state" in result:
-        lines += _columns([result["state"]])
+        lines += [""] + _columns([result["state"]])
     if "note" in result:
-        lines.append(result["note"])
+        lines += [""] + result["note"].splitlines()
     return lines
 
 

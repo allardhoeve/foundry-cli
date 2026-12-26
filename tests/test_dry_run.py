@@ -68,13 +68,14 @@ def test_table_format_words_the_changes(client, journal):
         "--category", "NPCs", "--level", "2", "--content", "<p>orc</p>", "--format", "table"])
     assert r.exit_code == 0, r.output
     lines = r.output.splitlines()
-    assert lines[0] == f'updated page "Grimlash" ({page["_id"]}): title.level 1 -> 2'
-    assert lines[1].split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "PLAYERS", "SORT"]
+    assert lines[0] == f'~ updated page "Grimlash" ({page["_id"]})'
+    assert lines[1].split() == ["title.level", "1", "->", "2"]
+    assert lines[3].split() == ["ID", "NAME", "TYPE", "CATEGORY", "LEVEL", "PLAYERS", "SORT"]
 
     r = CliRunner().invoke(cli, [
         "journal", "page", "delete", "--journal", journal, "--title", "Grimlash",
         "--dry-run", "--format", "table"])
-    assert r.output.splitlines() == [f'would delete page "Grimlash" ({page["_id"]})']
+    assert r.output.splitlines() == [f'- would delete page "Grimlash" ({page["_id"]})']
 
 
 def test_delete_has_no_prompt_and_a_dry_run(client, journal):

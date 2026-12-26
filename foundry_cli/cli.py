@@ -31,11 +31,14 @@ _COMMAND_TREE = """\
   hexmap init      --scene NAME  --size COLSxROWS  [--shifted even|odd]
   hexmap calibrate --scene NAME  [--label-pos top|center|bottom]
   hexmap numbers   --scene NAME  [--remove]
+  hexmap finish    --scene NAME
+  hexmap fog       --scene NAME  [--token NAME]  [--range 0|1]
   hexmap label     HEX [TEXT]  --scene NAME  [--public | --hidden]  [--pos POS]
   hexmap unlabel   HEX  --scene NAME
   hexmap list      --scene NAME
 
-  Output is JSON; --format table (or FOUNDRY_FORMAT=table) is for people.
+  Output is JSON when piped (agents, MCP) and a table in a terminal; --format
+  or FOUNDRY_FORMAT overrides.
   Every write command takes --dry-run: print what would change, write nothing.
   Upserts change only the options given; the rest stays as it is.
   A NAME, TITLE or FOLDER may also be the document's id. A name that several

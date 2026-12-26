@@ -6,9 +6,11 @@ The scene keeps its setup and calibration in flags.world.hexmap. The
 companion module in module/src/hexmap.js relies on the same flags.
 """
 
+import json
+
 import click
 
-from foundry_cli import documents
+from foundry_cli import documents, lookup
 from foundry_cli import scene as scenes
 from foundry_cli.commands import Arg, WorkflowGroup, read_command, write_command
 from foundry_cli.documents import Documents
@@ -171,6 +173,82 @@ def calibrate(docs: Documents, scene_name: str, label_pos: str | None = None) ->
             "label_pos": cfg["label_pos"], "warnings": warnings}
 
 
+def finish(docs: Documents, scene_name: str) -> int:
+    """Remove the anchors once the scene is calibrated. Returns how many went.
+
+    Refuses on an uncalibrated scene: the anchors are what calibrate reads."""
+    scene = find_scene(docs, scene_name)
+    _require_calibration(docs, scene)
+    ids = [d["_id"] for d in drawings(scene, "anchor")]
+    if ids:
+        docs.delete("Drawing", ids, parent=scenes.uuid(scene))
+    return len(ids)
+
+
+# Fog of war for a hexcrawl, with the Hexploration module: it swaps the sight
+# polygon of every token on a scene for the hex the token stands in (range 0)
+# or that hex and its neighbours (range 1). It takes over a scene whose
+# flags.hexploration.enabled is set and whose grid is hexagonal.
+_FOG_SHARED = 2          # CONST.FOG_EXPLORATION_MODES: 0 off, 1 per user, 2 shared
+_OBSERVER = 2            # ownership level that lets a player see through a token
+_PLAYER_ROLES = (1, 2)   # CONST.USER_ROLES: player, trusted player
+
+
+def _module_active(docs: Documents, module_id: str) -> bool:
+    for s in docs.get("Setting"):
+        if s.get("key") == "core.moduleConfiguration":
+            return bool(json.loads(s["value"]).get(module_id))
+    return False
+
+
+def _blind_players(docs: Documents, token: dict) -> list[str] | None:
+    """Players who cannot see through the token; None if it has no actor."""
+    actor = next((a for a in docs.get("Actor") if a["_id"] == token.get("actorId")), None)
+    if actor is None:
+        return None
+    ownership = dict(actor.get("ownership", {}))
+    if not token.get("actorLink"):   # an unlinked token may override its actor's
+        ownership |= (token.get("delta") or {}).get("ownership") or {}
+    default = ownership.get("default", 0)
+
+    def level(user_id):
+        own = ownership.get(user_id, -1)
+        return default if own == -1 else own
+
+    return [u["name"] for u in docs.get("User")
+            if u.get("role") in _PLAYER_ROLES and level(u["_id"]) < _OBSERVER]
+
+
+def fog(docs: Documents, scene_name: str, token_name: str | None,
+        range_: int | None) -> list[str]:
+    """Set the scene (and the party token) up so the token reveals the map
+    hex by hex. Returns warnings about what it cannot set itself."""
+    scene = find_scene(docs, scene_name)
+    hexploration = {"enabled": True} | ({"range": range_} if range_ is not None else {})
+    docs.update("Scene", [{"_id": scene["_id"], "tokenVision": True,
+                           "fog": {"mode": _FOG_SHARED},
+                           "flags": {"hexploration": hexploration}}])
+    warnings = []
+    if not _module_active(docs, "hexploration"):
+        warnings.append("The Hexploration module is not active in this world: switch it "
+                        "on in Manage Modules, or the fog reveals by sight, not by hex.")
+    if token_name is None:
+        return warnings
+    token = lookup.one(scene.get("tokens", []), token_name, "token",
+                       where=f" on scene '{scene['name']}'")
+    docs.update("Token", [{"_id": token["_id"], "sight": {"enabled": True}}],
+                parent=scenes.uuid(scene))
+    blind = _blind_players(docs, token)
+    if blind is None:
+        warnings.append(f"Token '{token['name']}' has no actor, so only the GM sees "
+                        "through it. Use a token made from the party's actor.")
+    elif blind:
+        warnings.append(f"Not able to see through '{token['name']}': {', '.join(blind)}. "
+                        "Give them Observer or Owner on its actor (right-click the actor "
+                        "> Ownership).")
+    return warnings
+
+
 def numbers(docs: Documents, scene_name: str, remove: bool = False) -> int:
     """Replace the hex-number layer (or just remove it). Returns hexes drawn.
 
@@ -278,6 +356,12 @@ _HEXMAP_HELP = """\
        in their hexes; if not, drag the anchors, calibrate, and run
        numbers again (it replaces the old ones).
        Numbers are visible to players too. Remove them with --remove.
+  5. foundry hexmap finish --scene Landel
+       Removes the anchors once you're happy with the numbers. The
+       grid stays stored; to calibrate again, start over with init.
+  6. foundry hexmap fog --scene Landel --token Party
+       For a hexcrawl: the party token reveals the map hex by hex as
+       it moves (needs the Hexploration module). --dry-run checks.
 
   Labels (one per hex; new labels start hidden from players):
 
@@ -370,6 +454,51 @@ def calibrate_cmd(docs: Documents, scene_name: str, label_pos: str | None):
             f"  row step    {cal['row_step']:.1f}px (grid: {exp['row_step']:.1f})\n"
             f"  labels at   {r['label_pos']}\n"
             f'Check it: foundry hexmap numbers --scene "{scene_name}"')
+
+
+@group.command("finish")
+@_scene_opt
+@write_command
+def finish_cmd(docs: Documents, scene_name: str):
+    """Remove the two anchor hexagons after calibrating.
+
+    \b
+    Example:
+      foundry hexmap finish --scene Landel
+    The calibration stays on the scene; numbers and labels keep working.
+    Fails if the scene isn't calibrated yet. To calibrate again later,
+    run init to place new anchors.
+    """
+    if finish(docs, scene_name):
+        return ("Anchors removed; the calibration stays. To calibrate again:\n"
+                f'  foundry hexmap init --scene "{scene_name}" --size COLSxROWS')
+
+
+@group.command("fog")
+@_scene_opt
+@click.option("--token", "token_name",
+              help="The party token on the scene, by name or id: its sight is switched "
+                   "on and its actor checked for player access.")
+@click.option("--range", "range_", type=click.IntRange(0, 1),
+              help="Hexes revealed around the token: 0 its own hex, 1 also the six "
+                   "around it. Omit to keep the scene's current range.")
+@write_command
+def fog_cmd(docs: Documents, scene_name: str, token_name: str | None, range_: int | None):
+    """Set a scene up for a hexcrawl: fog of war cleared hex by hex.
+
+    \b
+    Example:
+      foundry hexmap fog --scene Landel --token Party --range 1
+      foundry hexmap fog --scene Landel --token Party --dry-run   (check only)
+    Sets token vision on, fog exploration shared by all players, the
+    Hexploration module on for the scene (with --range), and the
+    token's sight on. Leaves the token's sight range alone: 0 is fine.
+    Warns, without changing them, when the module is not active or a
+    player cannot see through the token's actor.
+    """
+    warnings = fog(docs, scene_name, token_name, range_)
+    if warnings:
+        return "\n".join(f"WARNING: {w}" for w in warnings)
 
 
 @group.command("numbers")

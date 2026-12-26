@@ -72,13 +72,13 @@ foundry journal page upsert  --journal NAME --title NAME
 foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 
-foundry hexmap init|calibrate|numbers|label|unlabel|list --scene NAME ...
+foundry hexmap init|calibrate|numbers|finish|fog|label|unlabel|list --scene NAME ...
                              (see `foundry hexmap --help` for the workflow)
 ```
 
 All upsert operations are idempotent patches — safe to re-run, and they change only the options given; omitted fields stay as they are (`docs/decisions/0001-upsert-semantics.md`). Entities are matched by name, or by id when no name matches; a name several documents have fails with their ids and enough detail to tell them apart (`docs/decisions/0002-names-and-ids.md`). Deletes remove exactly one document. An update that would change nothing is not sent and reports `unchanged`.
 
-Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): players inherit -> observer`. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `~ updated page "Overview" (id)` with one indented line per field below it (`players  inherit -> observer`), coloured in a terminal. Deletes do not ask for confirmation.
 
 ## MCP server
 
@@ -104,7 +104,7 @@ Text boxes are sized by measuring with the Shadowdark submodule's font files (`f
 
 ## Output: commands return data, renderers decide the look
 
-Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `players`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records `Documents` collected. A renderer then formats the result: `json` (the default, and the only one MCP tools use) or `table` for people, chosen with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). `Documents` records changes as data; wording them is the table renderer's job.
+Commands never print. A read command (`@read_command`) returns documents, which become a compact summary each (`page list`: `id`, `name`, `type`, `category`, `level`, `players`, `sort`), or the raw documents with `--full`. A write command (`@write_command`) returns its resulting state; the decorator adds the change records `Documents` collected. A renderer then formats the result: `json` (the default when stdout is not a terminal, and the only one MCP tools use) or `table` for people (the default in a terminal), overridden with `--format` or `FOUNDRY_FORMAT`. A command can give the table renderer its own `layout` (see `actor show`). `Documents` records changes as data; wording them is the table renderer's job.
 
 ## Conventions (not enforced by the tool)
 

@@ -3,6 +3,7 @@
 
 import functools
 import os
+import sys
 
 import click
 
@@ -23,8 +24,9 @@ def _rendered(f, layout=None):
 
     return click.option(
         "--format", "fmt", type=click.Choice(list(RENDERERS)),
-        default=lambda: os.getenv("FOUNDRY_FORMAT", "json"),
-        show_default="json, or $FOUNDRY_FORMAT",
+        default=lambda: os.getenv("FOUNDRY_FORMAT")
+        or ("table" if sys.stdout.isatty() else "json"),
+        show_default="$FOUNDRY_FORMAT, else table in a terminal and json when piped",
         help="json for agents, table for people.")(wrapper)
 
 

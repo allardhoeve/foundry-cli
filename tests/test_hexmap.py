@@ -77,6 +77,18 @@ def test_label_requires_calibration(client, scene):
         hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
 
 
+def test_finish_removes_anchors_and_keeps_calibration(client, scene):
+    hexmap.init(client, scene, (10, 17), "even")
+    with pytest.raises(click.ClickException, match="calibrate"):
+        hexmap.finish(client, scene)
+    _drag_anchors(client, scene, TRUE)
+    hexmap.calibrate(client, scene)
+    assert hexmap.finish(client, scene) == 2
+    assert hexmap.drawings(hexmap.find_scene(client, scene), "anchor") == []
+    assert hexmap.finish(client, scene) == 0          # safe to re-run
+    hexmap.label(client, scene, "0507", "Wormden Keep", None, None)
+
+
 def test_calibrate_recovers_grid(client, scene):
     r = _setup(client, scene)
     cal = r["calibration"]
@@ -161,3 +173,39 @@ def test_numbers_and_remove_leave_labels_alone(client, scene):
     assert hexmap.drawings(s, "number") == []
     assert len(hexmap.list_(client, scene)) == 1
 
+
+
+def test_fog_sets_up_a_hexcrawl_and_is_idempotent(client, scene):
+    s = hexmap.find_scene(client, scene)
+    client.create("Token", [{"name": "Party", "x": 0, "y": 0}], parent=scenes.uuid(s))
+    client.changes.clear()
+
+    client.dry_run = True
+    try:
+        hexmap.fog(client, scene, "Party", 1)
+    finally:
+        client.dry_run = False
+    assert [c["action"] for c in client.changes] == ["update", "update"]
+    s = hexmap.find_scene(client, scene)
+    assert not s.get("flags", {}).get("hexploration")          # dry run wrote nothing
+
+    client.changes.clear()
+    warnings = hexmap.fog(client, scene, "Party", 1)
+    s = hexmap.find_scene(client, scene)
+    assert s["tokenVision"] is True
+    assert s["fog"]["mode"] == 2
+    assert s["flags"]["hexploration"] == {"enabled": True, "range": 1}
+    [token] = s["tokens"]
+    assert token["sight"]["enabled"] is True
+    assert any("Hexploration module is not active" in w for w in warnings)
+    assert any("has no actor" in w for w in warnings)
+
+    client.changes.clear()
+    hexmap.fog(client, scene, "Party", None)                   # no --range: keeps 1
+    assert [c["action"] for c in client.changes] == ["unchanged", "unchanged"]
+    assert hexmap.find_scene(client, scene)["flags"]["hexploration"]["range"] == 1
+
+
+def test_fog_unknown_token(client, scene):
+    with pytest.raises(click.ClickException, match="Token 'Nobody' not found"):
+        hexmap.fog(client, scene, "Nobody", None)

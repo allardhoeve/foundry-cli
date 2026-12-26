@@ -36,7 +36,7 @@ Create a `.env` file in the repository root with these keys:
 uv run python foundry.py [COMMAND] --help
 ```
 
-Output is JSON, built for agents. Add `--format table` for aligned columns and readable sentences, or set `FOUNDRY_FORMAT=table` in your shell to make that your default. `--full` gives the raw Foundry documents.
+Output is JSON, built for agents, whenever it is piped or captured. In a terminal it defaults to `table`: aligned columns and readable sentences. `--format` or `FOUNDRY_FORMAT` overrides either way. `--full` gives the raw Foundry documents.
 
 ### Actors
 
@@ -101,7 +101,7 @@ All upsert operations are **idempotent** and **patches** — matched by name or 
 
 Wherever a command names a document (`--journal`, `--title`, `--name`, `--category`, `--before`/`--after`, `--folder`, `--scene`), it takes the name or the id. A name that several documents have is an error that lists them with their ids and enough detail to tell them apart; repeat the command with the id. Nothing ever acts on the first match, and a delete removes exactly one document (`docs/decisions/0002-names-and-ids.md`).
 
-Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `updated page "Overview" (id): players inherit -> observer`. Deletes do not ask for confirmation.
+Every write command takes `--dry-run`: it shows what would change and writes nothing. A write returns `{"dry_run", "changes", "state"}`. Each change is a record such as `{"action": "update", "kind": "page", "id": "…", "name": "Overview", "fields": {"players": ["inherit", "observer"]}}`, and `state` is the document afterwards in the list fields. With `--format table` the same result reads `~ updated page "Overview" (id)` with one indented line per field below it (`players  inherit -> observer`), coloured in a terminal. Deletes do not ask for confirmation.
 
 ### Example workflow
 
@@ -135,12 +135,16 @@ Labels on a hex-map scene, placed by the hex number printed on the map (`0816` =
 foundry hexmap init      --scene NAME --size COLSxROWS [--shifted even|odd]
 foundry hexmap calibrate --scene NAME [--label-pos top|center|bottom]
 foundry hexmap numbers   --scene NAME [--remove]
+foundry hexmap finish    --scene NAME
+foundry hexmap fog       --scene NAME [--token NAME] [--range 0|1]
 foundry hexmap label     HEX [TEXT] --scene NAME [--public | --hidden] [--pos POS]
 foundry hexmap unlabel   HEX --scene NAME
 foundry hexmap list      --scene NAME
 ```
 
-**Setup, once per scene:** `init` places two magenta anchor hexagons. Drag each onto the printed hex it names (they snap to the scene grid when the grid is aligned to the map), then run `calibrate`. Check with `numbers`, which puts a number tag in every hex. `foundry hexmap --help` walks through it step by step.
+**Setup, once per scene:** `init` places two magenta anchor hexagons. Drag each onto the printed hex it names (they snap to the scene grid when the grid is aligned to the map), then run `calibrate`. Check with `numbers`, which puts a number tag in every hex, and once they sit right, `finish` removes the anchors.
+
+**Hexcrawl fog:** `fog` sets a scene up for the Hexploration module, so the party token clears the fog hex by hex: token vision on, fog shared by all players, Hexploration on (`--range` 0 or 1), and the party token's sight on. It warns when the module isn't active or a player can't see through the party's actor. `--dry-run` is the check. `foundry hexmap --help` walks through it step by step.
 
 **Look:** labels are Shadowdark blackletter, white on a near-solid black box, big enough to read when zoomed out; numbers are small Montserrat Bold tags. Both use the Shadowdark system's fonts.
 
