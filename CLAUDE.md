@@ -33,7 +33,7 @@ A leading underscore means internal to its module, nothing else. Anything anothe
 
 ## Live Foundry is read-only for agents
 
-`.env` points at the user's live game. Never write to it: no `upsert`, `delete` or `reorder` commands, no `hexmap` commands other than `list`, no write MCP tools (`*_upsert`, `*_delete`, `journal_page_reorder`, and every `hexmap_*` tool except `hexmap_list`), and no `create`, `update` or `delete` through `Documents`. This also applies to "just testing" a change or fixing data you found broken. Report what needs changing and let the user do it.
+`.env` points at the user's live game. Never write to it: no `upsert`, `delete` or `reorder` commands, no `actor image`, no `hexmap` commands other than `list`, no write MCP tools (`*_upsert`, `*_delete`, `journal_page_reorder`, `actor_image`, and every `hexmap_*` tool except `hexmap_list`), and no `create`, `update` or `delete` through `Documents`. This also applies to "just testing" a change or fixing data you found broken. Report what needs changing and let the user do it.
 
 Reads (`list`, `show`, `get`) against live are fine. Anything that writes runs against the Docker test instance (`tests/.env.test`, via `uv run pytest`). The test suite refuses to start unless `FOUNDRY_URL` is localhost (`tests/conftest.py`).
 
@@ -51,6 +51,8 @@ What players may do is Foundry's ownership level, set with `--players LEVEL` (`-
 ```
 foundry actor list [--full]
 foundry actor show [--name NAME]   (read-only; Shadowdark attack inputs)
+foundry actor image --name NAME [--img PATH] [--token PATH] [--ring | --no-ring]
+                    [--random] [--placed]   (round tokens: see its --help)
 
 foundry compendium get UUID                 (read-only; raw JSON)
 

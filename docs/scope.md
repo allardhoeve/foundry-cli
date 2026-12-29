@@ -2,7 +2,7 @@
 
 ## Purpose
 
-foundry-cli helps maintain a Foundry VTT campaign next to the notes in Notion and a short, terse PDF with the campaign setting. An agent reads the notes and keeps the Foundry world in step with them (journals, hex-map labels, reading actors and compendiums). The GM reviews the result in the Foundry UI.
+foundry-cli helps maintain a Foundry VTT campaign next to the notes in Notion and a short, terse PDF with the campaign setting. An agent reads the notes and keeps the Foundry world in step with them (journals, hex-map labels, actor artwork and tokens, reading actors and compendiums). The GM reviews the result in the Foundry UI.
 
 ## Principles
 

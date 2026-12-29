@@ -13,7 +13,7 @@ from foundry_cli.connection import Connection
 _MISSING = object()
 # What players may do: ownership levels as words.
 LEVELS = {-1: "inherit", 0: "none", 1: "limited", 2: "observer", 3: "owner"}
-_KIND = {"JournalEntry": "journal", "JournalEntryPage": "page",
+_KIND = {"Actor": "actor", "JournalEntry": "journal", "JournalEntryPage": "page",
          "JournalEntryCategory": "category", "Drawing": "drawing",
          "Scene": "scene", "Folder": "folder", "Token": "token"}
 _EMBEDDED = ("pages", "categories", "drawings", "tokens")

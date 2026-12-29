@@ -4,7 +4,7 @@ CLI and MCP server for managing [Foundry VTT](https://foundryvtt.com/) world con
 
 ## Scope
 
-This tool manages the **journal layer** of a Foundry world: journal entries, their categories, and their pages. It also puts **labels on hex-map scenes**, lists actors, reads raw compendium documents, and can show a read-only view of a Shadowdark character's attack inputs for debugging. It is intentionally narrow — no general scene management, no compendium editing, no editing of system-specific mechanics.
+This tool manages the **journal layer** of a Foundry world: journal entries, their categories, and their pages. It also puts **labels on hex-map scenes**, lists actors and sets their artwork and token image, reads raw compendium documents, and can show a read-only view of a Shadowdark character's attack inputs for debugging. It is intentionally narrow — no general scene management, no compendium editing, no editing of system-specific mechanics.
 
 The primary use case is AI-assisted world-building: an LLM writes lore entries via the MCP server while a GM reviews them in the Foundry UI in real time.
 
@@ -43,9 +43,12 @@ Output is JSON, built for agents, whenever it is piped or captured. In a termina
 ```
 foundry actor list [--full]
 foundry actor show [--name NAME]
+foundry actor image --name NAME [--img PATH] [--token PATH] [--ring | --no-ring] [--random] [--placed]
 ```
 
 `actor show` is a read-only debugging view for Shadowdark characters. It shows what feeds the to-hit and damage numbers: ability scores and modifiers, equipped weapons and their attack bonuses, and every effect that touches `roll.*`, `bonuses.*attack*` or ability scores, along with the item each effect comes from. Without `--name` it lists all Player actors. Values are shown as stored: ability scores are before effects and formulas are not evaluated. The final bonus is computed in the browser and is never stored, so it isn't shown.
+
+`actor image` sets an actor's artwork and its token image, from files already on the Foundry server (paths relative to its Data directory; a missing file is refused). Tokens on the map are round: square art gets Foundry's dynamic token ring, which crops it into a circle with a frame, and art that is already round, with transparent corners, gets none, so there is no second ring. The command tells the two apart from the image's corners; `--ring` or `--no-ring` overrides it. With `--random`, `--token` is a wildcard and every token placed gets one of the matching files. `--placed` also updates the actor's tokens already on scenes, overwriting their image and making them round. A prototype token has no shape of its own: Foundry makes a newly placed token round on hex grids and square elsewhere, so on a square map a new token looks round but has a square selection border.
 
 ### Compendiums
 

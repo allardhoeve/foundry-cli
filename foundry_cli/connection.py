@@ -1,5 +1,5 @@
-"""The connection to Foundry: config, login, world check, and send, the only
-code that puts a request on the wire.
+"""The connection to Foundry: config, login, world check, and send (documents)
+and fetch (files), the only code that puts a request on the wire.
 
 Credentials are loaded from .env (or env vars):
   FOUNDRY_URL, FOUNDRY_BASIC_USER, FOUNDRY_BASIC_PASS,
@@ -12,6 +12,7 @@ import random
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import click
 import requests
@@ -164,8 +165,35 @@ class Connection:
             self._sio.disconnect()
             self._connected = False
 
+    def fetch(self, path: str) -> bytes | None:
+        """A file from Foundry's Data directory, by its Data-relative path, as
+        documents refer to it; None if the server has no such file."""
+        r = self._request("GET", "/" + quote(path.lstrip("/")))
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.content
+
     def send(self, payload: dict) -> dict:
         """One modifyDocument request, as is; connects on first use."""
+        action = payload.get("action")
+        return self._emit("modifyDocument", payload, timeout_message=(
+            f"Foundry did not answer {action} {payload.get('type')} within 15s. " + (
+                "Nothing was written; it is safe to retry." if action == "get" else
+                "The write may or may not have been applied; read the document "
+                "before retrying.")))
+
+    def browse(self, pattern: str) -> list[str]:
+        """Data-relative paths of the files matching a wildcard pattern such as
+        assets/tokens/goblin_*.png, the way Foundry resolves random token images."""
+        r = self._emit("manageFiles",
+                       {"action": "browseFiles", "storage": "data", "target": pattern},
+                       {"wildcard": True},
+                       timeout_message=f"Foundry did not list files for '{pattern}' within 15s. "
+                                       "Nothing was written; it is safe to retry.")
+        return r.get("files", [])
+
+    def _emit(self, event: str, *args, timeout_message: str) -> dict:
         if not self._connected:
             self.connect()
         result: list = [None]
@@ -175,15 +203,12 @@ class Connection:
             result[0] = response
             done.set()
 
-        self._sio.emit("modifyDocument", payload, callback=ack)
+        self._sio.emit(event, args if len(args) > 1 else args[0], callback=ack)
         if not done.wait(timeout=15):
-            action = payload.get("action")
-            raise click.ClickException(
-                f"Foundry did not answer {action} {payload.get('type')} within 15s. " + (
-                    "Nothing was written; it is safe to retry." if action == "get" else
-                    "The write may or may not have been applied; read the document "
-                    "before retrying."))
+            raise click.ClickException(timeout_message)
         r = result[0]
         if r.get("error"):
-            raise click.ClickException(r["error"].get("message", str(r["error"])))
+            error = r["error"]
+            raise click.ClickException(error.get("message", str(error))
+                                       if isinstance(error, dict) else str(error))
         return r
