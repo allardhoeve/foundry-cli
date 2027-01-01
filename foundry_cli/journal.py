@@ -70,6 +70,22 @@ def _find_category(j: dict, name: str) -> dict | None:
                        describe=_describe_category(j))
 
 
+def _check_rename(j: dict, page: dict | None, title: str, new: str) -> None:
+    """Fail unless the page exists and no other page of the journal has the new title."""
+    if page is None:
+        raise click.ClickException(
+            f"Page '{title}' not found{_in(j)}; a rename never creates a page. "
+            f"See the titles with:\n  foundry journal page list --journal \"{j['name']}\"")
+    taken = [p["_id"] for p in j.get("pages", [])
+             if p["name"] == new and p["_id"] != page["_id"]]
+    if taken:
+        fix = (f'foundry journal page upsert --journal "{j["name"]}" --title {taken[0]}'
+               ' --rename "OTHER TITLE"')
+        raise click.ClickException(
+            f"Page title '{new}' is already taken{_in(j)} (id {', '.join(taken)}). "
+            f"Rename that page first:\n  {fix}")
+
+
 def _find_or_create_folder(docs: Documents, name: str) -> str:
     """The folder with this name (case-insensitive) or id; created if neither."""
     folder = lookup.find(docs.get("Folder", {"type": "JournalEntry"}), name, "folder",
@@ -157,12 +173,14 @@ def page_show(docs: Documents, journal_name: str, title: str) -> dict:
 def page_upsert(docs: Documents, journal_name: str, title: str, *,
                 content: str | None = None, category: str | None = None,
                 level: int | None = None, players: str | None = None,
-                before: str | None = None, after: str | None = None) -> dict:
+                before: str | None = None, after: str | None = None,
+                rename: str | None = None) -> dict:
     """Create a text page, or update the fields given on an existing one.
 
     None leaves a field as it is; a new page gets level 1, players inherit,
     no category and the last place in its category. category="" takes the
-    page out of its category. A new page needs content.
+    page out of its category. A new page needs content. rename sets the name
+    of an existing page, keeping its id; it never creates one.
     """
     j = _journal(docs, journal_name)
     parent_uuid = f"JournalEntry.{j['_id']}"
@@ -186,6 +204,9 @@ def page_upsert(docs: Documents, journal_name: str, title: str, *,
         data["title"] = {"level": level}
     if players is not None:
         data["ownership"] = {"default": _LEVEL[players]}
+    if rename is not None:
+        _check_rename(j, existing, title, rename)
+        data["name"] = rename
 
     if existing is None:
         if content is None:
@@ -299,6 +320,11 @@ def _players_opts(choices: list[str], new: str, meaning: str):
             help=f"What players may do: {meaning}. {new} "
                  "Omit to leave it as is.")(f)
     return decorate
+
+
+def _not_blank(value: str | None, message: str) -> None:
+    if value is not None and not value.strip():
+        raise click.UsageError(message)
 
 
 def _given_players(players: str | None, public_alias: bool) -> str | None:
@@ -461,12 +487,15 @@ def page_show_cmd(docs: Documents, journal_name: str, title: str):
               help="Place the page before this page (title or id) of its category.")
 @click.option("--after", default=None, metavar="TITLE",
               help="Place the page after this page (title or id) of its category.")
+@click.option("--rename", default=None, metavar="NEW",
+              help="New title for the existing page found by --title; keeps its id, "
+                   "so links to it keep working.")
 @write_command
 def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
                     content: str | None, content_file: str | None,
                     category_name: str | None, no_category: bool, level: int | None,
                     players: str | None, public_alias: bool,
-                    before: str | None, after: str | None):
+                    before: str | None, after: str | None, rename: str | None):
     """Create a text page, or change the fields given on an existing page.
 
     \b
@@ -477,6 +506,9 @@ def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
     At most one of --content or --content-file; empty content is refused.
     --category must exist already (journal category upsert creates it).
     --before/--after renumber the sort order of all pages in the category.
+    --rename gives an existing page a new title and keeps its id, so
+    @UUID links to it keep working; it fails if the page does not exist
+    or another page of the journal has the new title.
     A title, category or page that several have fails with their ids;
     give the id instead.
     Returns the changes and the resulting state (fields as in page list).
@@ -489,16 +521,17 @@ def page_upsert_cmd(docs: Documents, journal_name: str, title: str,
         raise click.UsageError("Give one of --content or --content-file, not both")
     if content_file:
         content = Path(content_file).read_text()
-    if content is not None and not content.strip():
-        raise click.UsageError("Content is empty; a page is never blanked by accident")
+    _not_blank(content, "Content is empty; a page is never blanked by accident")
+    _not_blank(rename, "--rename is empty; give the new title")
     players = _given_players(players, public_alias)
-    if (content, category_name, level, players, before, after) == (None,) * 6 and not no_category:
+    given = (content, category_name, level, players, before, after, rename)
+    if all(v is None for v in given) and not no_category:
         raise click.UsageError("Nothing to change: give --content or an option to set")
 
     return _page_summary(page_upsert(
         docs, journal_name, title, content=content,
         category="" if no_category else category_name, level=level, players=players,
-        before=before, after=after))
+        before=before, after=after, rename=rename))
 
 
 @page.command("delete")

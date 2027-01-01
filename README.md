@@ -83,6 +83,7 @@ foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME | --no-category] [--level 1-6]
                              [--players LEVEL | --public]
                              [--before TITLE | --after TITLE]
+                             [--rename NEW]
 foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 ```
@@ -92,6 +93,8 @@ foundry journal page delete  --journal NAME --title NAME
 - `--content-file path/to/page.html` — read from file
 
 **Positioning** — a new page goes last in its category. `--before TITLE` / `--after TITLE` place the page relative to another page of its category, and renumber the sort values of all pages in it.
+
+**Renaming** — `--rename NEW` gives the page found by `--title` a new title and keeps its id, so `@UUID` links to it keep working. It fails if the page does not exist or another page of the journal already has the new title.
 
 **Level** — controls sidebar indentation (1 = top-level, 2 = indented beneath the preceding level-1 page).
 

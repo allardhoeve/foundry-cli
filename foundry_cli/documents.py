@@ -142,9 +142,12 @@ class Documents:
 
     def _field_value(self, path: str, v):
         """A value as an agent wants to read it: player levels as words, names for ids
-        of documents read before, and a length instead of long text."""
+        of documents read before, and a length instead of long text. A name is
+        always shown as it is: a rename must read as the names themselves."""
         if v is _MISSING:
             return None
+        if path == "name":
+            return v
         if path == "ownership.default":
             return LEVELS.get(v, v)
         if isinstance(v, str) and v in self._known and "name" in self._known[v]:

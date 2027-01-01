@@ -24,6 +24,7 @@ _COMMAND_TREE = """\
                        [--category NAME | --no-category]  [--level 1-6]
                        [--players LEVEL | --public]
                        [--before TITLE | --after TITLE]
+                       [--rename NEW]
   journal page show    --journal NAME  --title NAME  [--full]
   journal page reorder --journal NAME  --title NAME [--title NAME ...]
   journal page delete  --journal NAME  --title NAME

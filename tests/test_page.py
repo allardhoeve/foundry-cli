@@ -171,3 +171,59 @@ def test_upsert_players_option_and_public_alias(client, journal):
     assert run("--public", "--players", "none")[0] == 2
     assert run("--category", "X", "--no-category")[0] == 2
     assert run()[0] == 2    # nothing to change
+
+
+def test_rename_keeps_the_id_so_links_keep_working(client, journal):
+    from click.testing import CliRunner
+
+    import foundry
+
+    jid = next(j["_id"] for j in journals.list_(client) if j["name"] == journal)
+    old = journals.page_upsert(client, journal, "Rename Me (1)", content="<p>lighthouse</p>")
+    link = f"<p>@UUID[JournalEntry.{jid}.JournalEntryPage.{old['_id']}]</p>"
+    journals.page_upsert(client, journal, "Linker", content=link)
+
+    def run(*extra):
+        return CliRunner().invoke(foundry.cli, ["journal", "page", "upsert", "--journal", journal,
+                                                "--title", "Rename Me (1)", *extra])
+
+    r = run("--rename", "Rename Me", "--dry-run")
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["changes"] == [
+        {"action": "update", "kind": "page", "id": old["_id"], "name": "Rename Me (1)",
+         "fields": {"name": ["Rename Me (1)", "Rename Me"]}}]
+    assert {p["name"] for p in journals.page_list(client, journal)} == {"Rename Me (1)", "Linker"}
+
+    r = run("--rename", "Rename Me")
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["state"]["id"] == old["_id"]
+    pages = {p["name"]: p for p in journals.page_list(client, journal)}
+    assert set(pages) == {"Rename Me", "Linker"}
+    assert pages["Rename Me"]["_id"] == old["_id"]
+    assert pages["Rename Me"]["text"]["content"] == "<p>lighthouse</p>"
+    assert pages["Linker"]["text"]["content"] == link
+
+
+def test_rename_refuses_a_missing_page_or_a_taken_title(client, journal):
+    journals.page_upsert(client, journal, "A", content="<p>a</p>")
+    journals.page_upsert(client, journal, "B", content="<p>b</p>")
+    with pytest.raises(click.ClickException, match="(?s)never creates.*page list"):
+        journals.page_upsert(client, journal, "Nobody", rename="C", content="<p>c</p>")
+    with pytest.raises(click.ClickException, match="(?s)already taken.*--rename"):
+        journals.page_upsert(client, journal, "A", rename="B")
+    assert sorted(p["name"] for p in journals.page_list(client, journal)) == ["A", "B"]
+    # Renaming to its own title changes nothing.
+    assert journals.page_upsert(client, journal, "A", rename="A")["name"] == "A"
+
+
+def test_rename_shows_long_titles_in_full(client, journal):
+    from click.testing import CliRunner
+
+    import foundry
+
+    old, new = "The Saltmarket - Artisan Quarter and Docks", "The Saltmarket - Market Quarter and Docks"
+    journals.page_upsert(client, journal, old, content="<p>x</p>")
+    r = CliRunner().invoke(foundry.cli, ["journal", "page", "upsert", "--journal", journal,
+                                         "--title", old, "--rename", new, "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["changes"][0]["fields"] == {"name": [old, new]}

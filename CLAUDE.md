@@ -69,6 +69,7 @@ foundry journal page upsert  --journal NAME --title NAME
                              [--category NAME | --no-category] [--level 1-6]
                              [--players LEVEL | --public]
                              [--before TITLE | --after TITLE]
+                             [--rename NEW]
 foundry journal page reorder --journal NAME --title NAME [--title NAME ...]
 foundry journal page delete  --journal NAME --title NAME
 

@@ -50,5 +50,7 @@ A delete removes exactly one document. Lists show `id` (including
   journal) creates a document named after that id. The write reports
   `create`, so it shows. We accept that rather than guess from what a value
   looks like.
-- An upsert cannot rename: its `--title`/`--name` finds the document. A
-  rename can come as its own option later.
+- An upsert's `--title`/`--name` only finds the document. Renaming is its
+  own option, `page upsert --rename NEW`: it keeps the id (so `@UUID` links
+  keep working) and refuses a title another page of the journal already has,
+  so names stay unique. Journals and categories have no rename yet.

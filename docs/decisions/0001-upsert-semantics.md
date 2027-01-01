@@ -25,6 +25,7 @@ default from the table.
 | page category | `--category`, `--no-category` | none | kept; `--no-category` clears it |
 | page position | `--before`, `--after` | last in its category | kept |
 | journal folder | `--folder` | none | kept |
+| page title | `--rename NEW` | refused: a rename never creates | kept; `--rename` sets it, same id |
 
 What players may do is set with `--players`, one of Foundry's ownership levels
 as a word: `inherit` (pages only), `none`, `limited`, `observer`, `owner`. It
